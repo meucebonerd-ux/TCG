@@ -268,7 +268,8 @@ class LimitlessTcgService {
 
       // O HTML da decklist contém um selo da coleção perto do link da carta.
       // Não usar esse IMG: a arte completa vem do CDN oficial do Limitless.
-      final normalizedNumber = number.replaceFirst(RegExp(r'^0+(?=\\d)'), '');
+      // O CDN usa sempre três dígitos no número da carta (ex.: 016, 062, 095).
+      final normalizedNumber = number.padLeft(3, '0');
       final imageUrl =
           'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/'
           '${collectionId}/${collectionId}_${normalizedNumber}_R_EN.png';
