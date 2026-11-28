@@ -20,6 +20,7 @@ class _LimitlessTournamentsScreenState
   bool _loading = true;
   bool _refreshing = false;
   String _error = '';
+  String _categoryFilter = 'Todos';
 
   @override
   void initState() {
@@ -62,21 +63,12 @@ class _LimitlessTournamentsScreenState
     }
   }
 
-  bool _isMajor(String name) {
-    final value = name.toLowerCase();
-    return value.contains('regional') ||
-        value.contains('international') ||
-        value.contains('world championship') ||
-        value.contains('special event') ||
-        value.contains('city league') ||
-        value.contains('champions league');
-  }
 
   @override
   Widget build(BuildContext context) {
     final query = _searchController.text.trim().toLowerCase();
     final visible = _tournaments.where((event) {
-      if (!_isMajor(event.name)) return false;
+      if (_categoryFilter != 'Todos' && event.category != _categoryFilter) return false;
       if (query.isEmpty) return true;
       return event.name.toLowerCase().contains(query) ||
           event.country.toLowerCase().contains(query) ||
@@ -123,6 +115,23 @@ class _LimitlessTournamentsScreenState
                             ),
                       border: const OutlineInputBorder(),
                     ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                  child: DropdownButtonFormField<String>(
+                    value: _categoryFilter,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Categoria do campeonato',
+                      prefixIcon: Icon(Icons.emoji_events_outlined),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const ['Todos', 'Regionais', 'Internacionais', 'Mundiais', 'Outros']
+                        .map((value) => DropdownMenuItem(value: value, child: Text(value)))
+                        .toList(),
+                    onChanged: (value) => setState(() => _categoryFilter = value ?? 'Todos'),
                   ),
                 ),
                 if (_error.isNotEmpty)
