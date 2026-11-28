@@ -10,7 +10,7 @@ String _categoryFromName(String name) {
   final value = name.toLowerCase();
   if (value.contains('world championship') || value.contains('worlds')) return 'Mundiais';
   if (value.contains('international') ||
-      RegExp(r'\\b(laic|naic|euic)\\b').hasMatch(value)) {
+      RegExp(r'\b(laic|naic|euic)\b').hasMatch(value)) {
     return 'Internacionais';
   }
   if (value.contains('regional')) return 'Regionais';
