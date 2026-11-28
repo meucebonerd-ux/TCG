@@ -27,6 +27,7 @@ class _LimitlessTournamentsScreenState
     final text = value.trim();
     final iso = DateTime.tryParse(text);
     if (iso != null) return iso;
+
     const months = {
       'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
       'mar': 3, 'march': 3, 'apr': 4, 'april': 4,
@@ -35,20 +36,38 @@ class _LimitlessTournamentsScreenState
       'oct': 10, 'october': 10, 'nov': 11, 'november': 11,
       'dec': 12, 'december': 12,
     };
-    final monthFirst = RegExp(r'([A-Za-z]+)\s+(\d{1,2})(?:[-–,\s]+\d{1,2})?,?\s+(\d{4})').firstMatch(text);
-    if (monthFirst != null) {
-      final month = months[monthFirst.group(1)!.toLowerCase()];
-      final day = int.tryParse(monthFirst.group(2)!);
-      final year = int.tryParse(monthFirst.group(3)!);
-      if (month != null && day != null && year != null) return DateTime(year, month, day);
+
+    int? parseYear(String raw) {
+      final year = int.tryParse(raw);
+      if (year == null) return null;
+      if (raw.length == 2) return year >= 80 ? 1900 + year : 2000 + year;
+      return year;
     }
-    final dayFirst = RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})').firstMatch(text);
+
+    // Limitless commonly uses dates such as "21 Feb 20".
+    final dayFirst =
+        RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{2,4})').firstMatch(text);
     if (dayFirst != null) {
       final day = int.tryParse(dayFirst.group(1)!);
       final month = months[dayFirst.group(2)!.toLowerCase()];
-      final year = int.tryParse(dayFirst.group(3)!);
-      if (month != null && day != null && year != null) return DateTime(year, month, day);
+      final year = parseYear(dayFirst.group(3)!);
+      if (month != null && day != null && year != null) {
+        return DateTime(year, month, day);
+      }
     }
+
+    final monthFirst =
+        RegExp(r'([A-Za-z]+)\s+(\d{1,2})(?:[-–,\s]+\d{1,2})?,?\s+(\d{2,4})')
+            .firstMatch(text);
+    if (monthFirst != null) {
+      final month = months[monthFirst.group(1)!.toLowerCase()];
+      final day = int.tryParse(monthFirst.group(2)!);
+      final year = parseYear(monthFirst.group(3)!);
+      if (month != null && day != null && year != null) {
+        return DateTime(year, month, day);
+      }
+    }
+
     return DateTime(1900);
   }
 
