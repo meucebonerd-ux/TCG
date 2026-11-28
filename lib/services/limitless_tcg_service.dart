@@ -266,15 +266,12 @@ class LimitlessTcgService {
       final key = '$name|$number|$collectionId';
       if (!seen.add(key)) continue;
 
-      dom.Element? imageNode;
-      dom.Element? ancestor = link;
-      for (var depth = 0; ancestor != null && depth < 5; depth++) {
-        imageNode ??= ancestor.querySelector('img[data-src], img[src]');
-        if (imageNode != null) break;
-        ancestor = ancestor.parent;
-      }
-      final rawImage = imageNode?.attributes['data-src'] ?? imageNode?.attributes['src'] ?? '';
-      final imageUrl = rawImage.isEmpty ? '' : Uri.parse(_baseUrl).resolve(rawImage).toString();
+      // O HTML da decklist contém um selo da coleção perto do link da carta.
+      // Não usar esse IMG: a arte completa vem do CDN oficial do Limitless.
+      final normalizedNumber = number.replaceFirst(RegExp(r'^0+(?=\\d)'), '');
+      final imageUrl =
+          'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/'
+          '${collectionId}/${collectionId}_${normalizedNumber}_R_EN.png';
 
       cards.add(LimitlessDeckCard(
         quantity: quantity,
