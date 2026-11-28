@@ -191,10 +191,8 @@ class _LimitlessTournamentsScreenState
                                 child: ListTile(
                                   leading: CircleAvatar(
                                     child: Text(
-                                      event.country.isEmpty
-                                          ? 'TCG'
-                                          : event.country.toUpperCase(),
-                                      style: const TextStyle(fontSize: 10),
+                                      event.countryFlag.isEmpty ? 'TCG' : event.countryFlag,
+                                      style: const TextStyle(fontSize: 23),
                                     ),
                                   ),
                                   title: Text(
@@ -205,6 +203,7 @@ class _LimitlessTournamentsScreenState
                                   subtitle: Text(
                                     [
                                       event.date,
+                                      if (event.country.isNotEmpty) event.country.toUpperCase(),
                                       if (event.players != null)
                                         '${event.players} jogadores',
                                       if (event.winner.isNotEmpty)
@@ -323,6 +322,8 @@ class _LimitlessTournamentDetailScreenState
                       style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 8),
                   Text(event.date),
+                  if (event.country.isNotEmpty)
+                    Text('Local: ${event.countryFlag} ${event.country.toUpperCase()}'),
                   if (event.players != null)
                     Text('${event.players} jogadores'),
                   if (event.winner.isNotEmpty)
