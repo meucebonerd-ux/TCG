@@ -21,6 +21,36 @@ class _LimitlessTournamentsScreenState
   bool _refreshing = false;
   String _error = '';
   String _categoryFilter = 'Todos';
+  bool _newestFirst = true;
+
+  DateTime _dateForSort(String value) {
+    final text = value.trim();
+    final iso = DateTime.tryParse(text);
+    if (iso != null) return iso;
+    const months = {
+      'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
+      'mar': 3, 'march': 3, 'apr': 4, 'april': 4,
+      'may': 5, 'jun': 6, 'june': 6, 'jul': 7, 'july': 7,
+      'aug': 8, 'august': 8, 'sep': 9, 'sept': 9, 'september': 9,
+      'oct': 10, 'october': 10, 'nov': 11, 'november': 11,
+      'dec': 12, 'december': 12,
+    };
+    final monthFirst = RegExp(r'([A-Za-z]+)\\s+(\\d{1,2})(?:[-–,\\s]+\\d{1,2})?,?\\s+(\\d{4})').firstMatch(text);
+    if (monthFirst != null) {
+      final month = months[monthFirst.group(1)!.toLowerCase()];
+      final day = int.tryParse(monthFirst.group(2)!);
+      final year = int.tryParse(monthFirst.group(3)!);
+      if (month != null && day != null && year != null) return DateTime(year, month, day);
+    }
+    final dayFirst = RegExp(r'(\\d{1,2})\\s+([A-Za-z]+)\\s+(\\d{4})').firstMatch(text);
+    if (dayFirst != null) {
+      final day = int.tryParse(dayFirst.group(1)!);
+      final month = months[dayFirst.group(2)!.toLowerCase()];
+      final year = int.tryParse(dayFirst.group(3)!);
+      if (month != null && day != null && year != null) return DateTime(year, month, day);
+    }
+    return DateTime(1900);
+  }
 
   @override
   void initState() {
@@ -74,7 +104,11 @@ class _LimitlessTournamentsScreenState
           event.country.toLowerCase().contains(query) ||
           event.winner.toLowerCase().contains(query) ||
           event.date.toLowerCase().contains(query);
-    }).toList();
+    }).toList()
+      ..sort((a, b) {
+        final comparison = _dateForSort(a.date).compareTo(_dateForSort(b.date));
+        return _newestFirst ? -comparison : comparison;
+      });
 
     return Scaffold(
       appBar: AppBar(
@@ -84,6 +118,11 @@ class _LimitlessTournamentsScreenState
             tooltip: 'Decks do usuário',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UserDecksScreen())),
             icon: const Icon(Icons.collections_bookmark_outlined),
+          ),
+          IconButton(
+            tooltip: _newestFirst ? 'Mais recentes primeiro' : 'Mais antigos primeiro',
+            onPressed: () => setState(() => _newestFirst = !_newestFirst),
+            icon: Icon(_newestFirst ? Icons.south : Icons.north),
           ),
           IconButton(
             tooltip: 'Atualizar dados',
