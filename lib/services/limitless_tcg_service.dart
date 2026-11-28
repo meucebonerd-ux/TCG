@@ -6,6 +6,17 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+String _categoryFromName(String name) {
+  final value = name.toLowerCase();
+  if (value.contains('world championship') || value.contains('worlds')) return 'Mundiais';
+  if (value.contains('international') ||
+      RegExp(r'\\b(laic|naic|euic)\\b').hasMatch(value)) {
+    return 'Internacionais';
+  }
+  if (value.contains('regional')) return 'Regionais';
+  return 'Outros';
+}
+
 @immutable
 class LimitlessTournament {
   final String id;
@@ -127,13 +138,6 @@ class LimitlessTcgService {
   static const String _baseUrl = 'https://limitlesstcg.com';
   static const String _eventsCacheKey = 'limitless_events_cache_v2';
   static const String _eventsCacheTimeKey = 'limitless_events_cache_time_v2';
-  static String _categoryFromName(String name) {
-    final value = name.toLowerCase();
-    if (value.contains('world championship') || value.contains('worlds')) return 'Mundiais';
-    if (value.contains('international') || RegExp(r'\\b(laic|naic|euic)\\b').hasMatch(value)) return 'Internacionais';
-    if (value.contains('regional')) return 'Regionais';
-    return 'Outros';
-  }
   final http.Client _client;
 
   Future<String> _getPage(Uri uri) async {
