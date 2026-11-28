@@ -205,7 +205,50 @@ class LimitlessTcgService {
       throw ArgumentError.value(decklistUrl, 'decklistUrl');
     }
     final html = await _getPage(uri);
-    return parseDecklist(html);
+    final parsed = parseDecklist(html);
+
+    // Resolve a imagem pela própria página oficial de cada impressão.
+    // Isso evita presumir que todo set/variante usa a mesma convenção de arquivo.
+    final resolved = List<LimitlessDeckCard>.from(parsed);
+    var nextIndex = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = nextIndex++;
+        if (index >= resolved.length) return;
+        final card = resolved[index];
+        try {
+          final cardUri = Uri.parse(
+            '$_baseUrl/cards/${Uri.encodeComponent(card.collectionId)}/'
+            '${Uri.encodeComponent(card.number)}',
+          );
+          final cardHtml = await _getPage(cardUri);
+          final document = html_parser.parse(cardHtml);
+          final imageAnchor = document.querySelector(
+            'a[href*="limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/"]',
+          );
+          final imageHref = imageAnchor?.attributes['href'] ?? '';
+          final imageUrl = imageHref.isEmpty
+              ? card.imageUrl
+              : Uri.parse(_baseUrl).resolve(imageHref).toString();
+          resolved[index] = LimitlessDeckCard(
+            quantity: card.quantity,
+            name: card.name,
+            number: card.number,
+            collectionId: card.collectionId,
+            collectionName: card.collectionName,
+            imageUrl: imageUrl,
+          );
+        } catch (_) {
+          // Mantém a URL construída como fallback se a página individual falhar.
+        }
+      }
+    }
+
+    await Future.wait(List.generate(
+      resolved.length < 4 ? resolved.length : 4,
+      (_) => worker(),
+    ));
+    return resolved;
   }
 
   @visibleForTesting
