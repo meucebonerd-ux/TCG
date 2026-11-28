@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/limitless_tcg_service.dart';
+import 'user_decks_screen.dart';
 
 class LimitlessDecklistScreen extends StatefulWidget {
   final String title;
@@ -23,6 +24,8 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
   List<LimitlessDeckCard> _cards = const [];
   bool _loading = true;
   String _error = '';
+  bool _isFavorite = false;
+  bool _savingFavorite = false;
 
   int get _total =>
       _cards.fold(0, (sum, card) => sum + card.quantity);
@@ -43,8 +46,11 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
     try {
       final cards = await _service.fetchDecklist(widget.decklistUrl);
       if (!mounted) return;
+      final saved = await UserDeckStore.all();
+      if (!mounted) return;
       setState(() {
         _cards = cards;
+        _isFavorite = saved.any((deck) => deck.sourceUrl == widget.decklistUrl);
         _loading = false;
       });
     } catch (error) {
@@ -66,6 +72,26 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Deck copiado para a área de transferência.')),
     );
+  }
+
+  Future<void> _toggleFavorite() async {
+    if (_savingFavorite || _cards.isEmpty) return;
+    setState(() => _savingFavorite = true);
+    try {
+      if (_isFavorite) {
+        final saved = await UserDeckStore.all();
+        final existing = saved.where((deck) => deck.sourceUrl == widget.decklistUrl).toList();
+        for (final deck in existing) { await UserDeckStore.remove(deck.id); }
+      } else {
+        await UserDeckStore.save(name: widget.title, source: 'Favorito do Limitless', sourceUrl: widget.decklistUrl, cards: _cards);
+      }
+      if (!mounted) return;
+      setState(() { _isFavorite = !_isFavorite; _savingFavorite = false; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_isFavorite ? 'Deck adicionado a Decks do usuário.' : 'Deck removido dos favoritos.')));
+    } catch (error) {
+      if (mounted) setState(() => _savingFavorite = false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não foi possível salvar: $error')));
+    }
   }
 
   void _showImage(String url) {
@@ -92,6 +118,8 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          IconButton(tooltip: _isFavorite ? 'Remover dos favoritos' : 'Favoritar deck', onPressed: _loading || _savingFavorite || _cards.isEmpty ? null : _toggleFavorite, icon: _savingFavorite ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(_isFavorite ? Icons.favorite : Icons.favorite_border)),
+          IconButton(tooltip: 'Decks do usuário', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UserDecksScreen())), icon: const Icon(Icons.collections_bookmark_outlined)),
           IconButton(
             tooltip: 'Copiar deck',
             onPressed: _cards.isEmpty ? null : _copyDeck,
@@ -135,48 +163,50 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                           ),
                         ),
                         Expanded(
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                          child: GridView.builder(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 10, 20),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              childAspectRatio: 0.68,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 12,
+                            ),
                             itemCount: _cards.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final deckCard = _cards[index];
-                              return ListTile(
-                                contentPadding:
-                                    const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                leading: SizedBox(
-                                  width: 54,
-                                  height: 76,
-                                  child: deckCard.imageUrl.isEmpty
-                                      ? const Center(child: Icon(Icons.image_not_supported_outlined))
-                                      : GestureDetector(
-                                          onTap: () => _showImage(deckCard.imageUrl),
-                                          child: Image.network(
-                                            deckCard.imageUrl,
-                                            fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined),
-                                          ),
+                              return Card(
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: deckCard.imageUrl.isEmpty ? null : () => _showImage(deckCard.imageUrl),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: deckCard.imageUrl.isEmpty
+                                              ? const Center(child: Icon(Icons.image_not_supported_outlined, size: 38))
+                                              : Image.network(deckCard.imageUrl, fit: BoxFit.contain,
+                                                  errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 34))),
                                         ),
-                                ),
-                                title: Text(deckCard.name),
-                                subtitle: Text(
-                                  deckCard.number.isEmpty
-                                      ? 'Imagem indisponível no Limitless'
-                                      : deckCard.number,
-                                ),
-                                trailing: Text(
-                                  '×${deckCard.quantity}',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium,
+                                        const SizedBox(height: 6),
+                                        Text(deckCard.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                                        const SizedBox(height: 2),
+                                        Row(
+                                          children: [
+                                            Expanded(child: Text('${deckCard.collectionId.toUpperCase()} ${deckCard.number}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
+                                            Text('×${deckCard.quantity}', style: Theme.of(context).textTheme.titleSmall),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               );
                             },
                           ),
-                        ),
+                        )
                       ],
                     ),
     );
