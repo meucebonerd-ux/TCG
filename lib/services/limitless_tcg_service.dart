@@ -15,6 +15,7 @@ class LimitlessTournament {
   final int? players;
   final String winner;
   final String format;
+  final String category;
 
   const LimitlessTournament({
     required this.id,
@@ -24,6 +25,7 @@ class LimitlessTournament {
     required this.players,
     required this.winner,
     required this.format,
+    this.category = 'Outros',
   });
 
   String get url => 'https://limitlesstcg.com/tournaments/$id';
@@ -36,6 +38,7 @@ class LimitlessTournament {
         'players': players,
         'winner': winner,
         'format': format,
+        'category': category,
       };
 
   factory LimitlessTournament.fromJson(Map<String, dynamic> json) =>
@@ -47,6 +50,7 @@ class LimitlessTournament {
         players: int.tryParse(json['players']?.toString() ?? ''),
         winner: json['winner']?.toString() ?? '',
         format: json['format']?.toString() ?? '',
+        category: json['category']?.toString() ?? _categoryFromName(json['name']?.toString() ?? ''),
       );
 }
 
@@ -114,7 +118,15 @@ class LimitlessTcgService {
   LimitlessTcgService({http.Client? client}) : _client = client ?? http.Client();
 
   static const String _baseUrl = 'https://limitlesstcg.com';
-  static const String _eventsCacheKey = 'limitless_events_cache_v1';
+  static const String _eventsCacheKey = 'limitless_events_cache_v2';
+  static const String _eventsCacheTimeKey = 'limitless_events_cache_time_v2';
+  static String _categoryFromName(String name) {
+    final value = name.toLowerCase();
+    if (value.contains('world championship') || value.contains('worlds')) return 'Mundiais';
+    if (value.contains('international') || RegExp(r'\\b(laic|naic|euic)\\b').hasMatch(value)) return 'Internacionais';
+    if (value.contains('regional')) return 'Regionais';
+    return 'Outros';
+  }
   final http.Client _client;
 
   Future<String> _getPage(Uri uri) async {
@@ -132,33 +144,28 @@ class LimitlessTcgService {
 
   Future<List<LimitlessTournament>> fetchTournaments({bool forceRefresh = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!forceRefresh) {
-      final cached = prefs.getString(_eventsCacheKey);
-      if (cached != null) {
-        try {
-          final list = (jsonDecode(cached) as List)
-              .whereType<Map>()
-              .map((item) => LimitlessTournament.fromJson(
-                    Map<String, dynamic>.from(item),
-                  ))
-              .where((item) => item.id.isNotEmpty)
-              .toList();
-          if (list.isNotEmpty) return list;
-        } catch (_) {
-          // A cache inválida é ignorada e reconstruída pela próxima resposta.
-        }
-      }
+    final cached = prefs.getString(_eventsCacheKey);
+    final savedAt = prefs.getInt(_eventsCacheTimeKey) ?? 0;
+    final fresh = DateTime.now().millisecondsSinceEpoch - savedAt < const Duration(hours: 6).inMilliseconds;
+    if (!forceRefresh && fresh && cached != null) {
+      try {
+        final list = (jsonDecode(cached) as List).whereType<Map>()
+            .map((item) => LimitlessTournament.fromJson(Map<String, dynamic>.from(item)))
+            .where((item) => item.id.isNotEmpty).toList();
+        if (list.isNotEmpty) return list;
+      } catch (_) {}
     }
-
-    final html = await _getPage(Uri.parse('$_baseUrl/tournaments'));
-    final tournaments = parseTournamentList(html);
-    if (tournaments.isEmpty) {
-      throw Exception('A página abriu, mas nenhum torneio foi reconhecido.');
+    final types = <String>['regional', 'international', 'worlds', 'special', 'national', 'cl'];
+    final merged = <String, LimitlessTournament>{};
+    for (final type in types) {
+      final uri = Uri.parse('$_baseUrl/tournaments').replace(queryParameters: {'time': 'all', 'type': type});
+      final html = await _getPage(uri);
+      for (final event in parseTournamentList(html)) { merged[event.id] = event; }
     }
-    await prefs.setString(
-      _eventsCacheKey,
-      jsonEncode(tournaments.map((item) => item.toJson()).toList()),
-    );
+    final tournaments = merged.values.toList()..sort((a, b) => b.date.compareTo(a.date));
+    if (tournaments.isEmpty) throw Exception('Nenhum torneio reconhecido nas categorias do Limitless.');
+    await prefs.setString(_eventsCacheKey, jsonEncode(tournaments.map((item) => item.toJson()).toList()));
+    await prefs.setInt(_eventsCacheTimeKey, DateTime.now().millisecondsSinceEpoch);
     return tournaments;
   }
 
@@ -375,6 +382,7 @@ class LimitlessTcgService {
         players: playerCounts.isEmpty ? null : playerCounts.last,
         winner: winner,
         format: format,
+        category: _categoryFromName(tournamentLink.text.trim()),
       ));
     }
     return results;
