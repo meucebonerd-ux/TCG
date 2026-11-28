@@ -425,7 +425,7 @@ class UserDeckDetailScreen extends StatelessWidget {
                     Expanded(
                       child: image.isEmpty
                           ? Container(
-                              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+                              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceVariant, borderRadius: BorderRadius.circular(10)),
                               child: const Icon(Icons.image_not_supported_outlined, size: 36),
                             )
                           : ClipRRect(
