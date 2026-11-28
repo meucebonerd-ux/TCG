@@ -35,14 +35,14 @@ class _LimitlessTournamentsScreenState
       'oct': 10, 'october': 10, 'nov': 11, 'november': 11,
       'dec': 12, 'december': 12,
     };
-    final monthFirst = RegExp(r'([A-Za-z]+)\\s+(\\d{1,2})(?:[-–,\\s]+\\d{1,2})?,?\\s+(\\d{4})').firstMatch(text);
+    final monthFirst = RegExp(r'([A-Za-z]+)\s+(\d{1,2})(?:[-–,\s]+\d{1,2})?,?\s+(\d{4})').firstMatch(text);
     if (monthFirst != null) {
       final month = months[monthFirst.group(1)!.toLowerCase()];
       final day = int.tryParse(monthFirst.group(2)!);
       final year = int.tryParse(monthFirst.group(3)!);
       if (month != null && day != null && year != null) return DateTime(year, month, day);
     }
-    final dayFirst = RegExp(r'(\\d{1,2})\\s+([A-Za-z]+)\\s+(\\d{4})').firstMatch(text);
+    final dayFirst = RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})').firstMatch(text);
     if (dayFirst != null) {
       final day = int.tryParse(dayFirst.group(1)!);
       final month = months[dayFirst.group(2)!.toLowerCase()];
