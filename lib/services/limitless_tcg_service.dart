@@ -356,10 +356,15 @@ class LimitlessTcgService {
     return names;
   }
 
-  static DateTime? _searchDate(String value) {
+  bool _isTournamentWithinLastYear(String value) {
     final text = value.trim();
-    final direct = DateTime.tryParse(text);
-    if (direct != null) return direct;
+    final parsed = DateTime.tryParse(text);
+    if (parsed != null) {
+      final now = DateTime.now();
+      return !parsed.isBefore(now.subtract(const Duration(days: 365))) &&
+          !parsed.isAfter(now);
+    }
+
     final months = <String, int>{
       'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
       'mar': 3, 'march': 3, 'apr': 4, 'april': 4, 'may': 5,
@@ -367,778 +372,272 @@ class LimitlessTcgService {
       'sep': 9, 'sept': 9, 'september': 9, 'oct': 10, 'october': 10,
       'nov': 11, 'november': 11, 'dec': 12, 'december': 12,
     };
-    final cleaned = text.replaceAll(',', '').replaceAll(RegExp(r'\\s+'), ' ');
-    var m = RegExp(r'^(\\d{1,2}) ([A-Za-z]+) (\\d{4})
+    final cleaned = text.replaceAll(',', '').replaceAll(RegExp(r'\\s+'), ' ').trim();
+    final match = RegExp(r'^([A-Za-z]+) (\\d{1,2}) (\\d{4})
     String cardName, {
     void Function(int completed, int total)? onProgress,
   }) async {
     final query = cardName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
     if (query.isEmpty) return [];
 
+    final tournaments = (await fetchTournaments())
+        .where((tournament) => _isTournamentWithinLastYear(tournament.date))
+        .toList();
+    final candidates = <LimitlessCardDeckMatch>[];
+    final seenUrls = <String>{};
+
+    // Load tournament standings concurrently instead of waiting for each event.
+    var tournamentIndex = 0;
+    Future<void> standingsWorker() async {
+      while (true) {
+        final index = tournamentIndex++;
+        if (index >= tournaments.length) return;
+        final tournament = tournaments[index];
+        try {
+          final standings = await fetchStandings(tournament.id);
+          for (final standing in standings) {
+            final url = standing.decklistUrl;
+            if (url.isEmpty || !seenUrls.add(url)) continue;
+            candidates.add(LimitlessCardDeckMatch(
+              tournament: tournament,
+              standing: standing,
+              decklistUrl: url,
+            ));
+          }
+        } catch (error) {
+          debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
+        }
+      }
+    }
+
+    await Future.wait(List.generate(
+      tournaments.length < 12 ? tournaments.length : 12,
+      (_) => standingsWorker(),
+    ));
+
+    final matches = <LimitlessCardDeckMatch>[];
+    var next = 0;
+    var completed = 0;
+    Future<void> deckWorker() async {
+      while (true) {
+        final index = next++;
+        if (index >= candidates.length) return;
+        final candidate = candidates[index];
+        try {
+          // This endpoint reads only the decklist HTML and caches card names.
+          // Do not call fetchDecklist here: it resolves images by requesting
+          // every individual card page, which is unnecessary for text search.
+          final names = await _fetchCardNamesForSearch(candidate.decklistUrl);
+          if (names.any((name) =>
+              name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
+            matches.add(candidate);
+          }
+        } catch (error) {
+          debugPrint('Falha ao pesquisar deck ${candidate.decklistUrl}: $error');
+        } finally {
+          completed++;
+          onProgress?.call(completed, candidates.length);
+        }
+      }
+    }
+
+    await Future.wait(List.generate(
+      candidates.length < 24 ? candidates.length : 24,
+      (_) => deckWorker(),
+    ));
+    return matches;
+  }
+
+  @visibleForTesting
+  static List<LimitlessDeckCard> parseDecklist(String source) {
+    final document = html_parser.parse(source);
+    final cards = <LimitlessDeckCard>[];
+    final seen = <String>{};
+
+    for (final link in document.querySelectorAll('a[href*="/cards/"]')) {
+      final href = link.attributes['href'] ?? '';
+      final path = Uri.tryParse(href)?.pathSegments ?? const <String>[];
+      if (path.length < 3 || path[path.length - 3] != 'cards') continue;
+
+      final linkText = link.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      var quantity = 0;
+      var name = linkText;
+
+      // Current grouped layout may include the quantity in the card link.
+      final inlineMatch = RegExp(r'^(\d+)\s+(.+)$').firstMatch(linkText);
+      if (inlineMatch != null) {
+        quantity = int.tryParse(inlineMatch.group(1) ?? '') ?? 0;
+        name = inlineMatch.group(2)?.trim() ?? '';
+      }
+
+      // Legacy public decklists keep the quantity in the first table cell.
+      if (quantity == 0) {
+        dom.Element? row = link.parent;
+        while (row != null && row.localName != 'tr') {
+          row = row.parent;
+        }
+        if (row != null) {
+          final cells = row.querySelectorAll('td');
+          if (cells.isNotEmpty) {
+            quantity = int.tryParse(cells.first.text.trim()) ?? 0;
+          }
+        }
+      }
+
+      // Some grouped layouts put the quantity in a nearby wrapper.
+      if (quantity == 0) {
+        dom.Element? ancestor = link.parent;
+        for (var depth = 0; ancestor != null && depth < 4; depth++) {
+          final text = ancestor.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+          final match = RegExp(r'^(\d+)\s+(.+)$').firstMatch(text);
+          if (match != null) {
+            quantity = int.tryParse(match.group(1) ?? '') ?? 0;
+            if (linkText.isEmpty) name = match.group(2)?.trim() ?? '';
+            break;
+          }
+          ancestor = ancestor.parent;
+        }
+      }
+
+      if (quantity < 1 || quantity > 60 || name.isEmpty) continue;
+
+      final number = path.last;
+      final collectionId = path[path.length - 2];
+      final key = '$name|$number|$collectionId';
+      if (!seen.add(key)) continue;
+
+      // O HTML da decklist contém um selo da coleção perto do link da carta.
+      // Não usar esse IMG: a arte completa vem do CDN oficial do Limitless.
+      // O CDN usa sempre três dígitos no número da carta (ex.: 016, 062, 095).
+      final normalizedNumber = number.padLeft(3, '0');
+      final imageUrl =
+          'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/'
+          '${collectionId}/${collectionId}_${normalizedNumber}_R_EN.png';
+
+      cards.add(LimitlessDeckCard(
+        quantity: quantity,
+        name: name,
+        number: number,
+        collectionId: collectionId,
+        collectionName: '',
+        imageUrl: imageUrl,
+      ));
+    }
+    return cards;
+  }
+
+  @visibleForTesting
+  static List<LimitlessTournament> parseTournamentList(String source) {
+    final document = html_parser.parse(source);
+    final results = <LimitlessTournament>[];
+    final seen = <String>{};
+
+    for (final row in document.querySelectorAll('table tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 4) continue;
+
+      dom.Element? tournamentLink;
+      for (final anchor in row.querySelectorAll('a[href]')) {
+        final href = anchor.attributes['href'] ?? '';
+        if (RegExp(r'^/tournaments/\d+/?$').hasMatch(href)) {
+          tournamentLink = anchor;
+          break;
+        }
+      }
+      if (tournamentLink == null) continue;
+
+      final href = tournamentLink.attributes['href']!;
+      final id = RegExp(r'/tournaments/(\d+)').firstMatch(href)?.group(1) ?? '';
+      if (id.isEmpty || !seen.add(id)) continue;
+
+      final texts = cells.map((cell) => cell.text.trim()).toList();
+      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
+      final playerCounts = texts
+          .map((value) => int.tryParse(value.replaceAll(',', '').replaceAll('.', '')))
+          .whereType<int>()
+          .toList();
+      final format = texts.firstWhere(
+        (value) => value.toLowerCase().contains('standard') ||
+            value.toLowerCase().contains('expanded') ||
+            value.toLowerCase().contains('gym'),
+        orElse: () => '',
+      );
+      final winner = cells.isNotEmpty ? cells.last.text.trim() : '';
+
+      results.add(LimitlessTournament(
+        id: id,
+        name: tournamentLink.text.trim(),
+        date: cells.first.text.trim(),
+        country: country,
+        players: playerCounts.isEmpty ? null : playerCounts.last,
+        winner: winner,
+        format: format,
+        category: _categoryFromName(tournamentLink.text.trim()),
+      ));
+    }
+    return results;
+  }
+
+  @visibleForTesting
+  static List<LimitlessStanding> parseStandings(String source) {
+    final document = html_parser.parse(source);
+    final results = <LimitlessStanding>[];
+    final seen = <String>{};
+
+    for (final row in document.querySelectorAll('table tr')) {
+      final cells = row.querySelectorAll('td');
+      if (cells.length < 3) continue;
+      final placing = int.tryParse(cells.first.text.trim().replaceAll(RegExp(r'[^0-9]'), ''));
+      if (placing == null) continue;
+
+      final playerAnchor = row.querySelector('a[href*="/players/"]');
+      final player = playerAnchor?.text.trim() ??
+          (cells.length > 1 ? cells[1].text.trim() : '');
+      if (player.isEmpty || !seen.add('$placing|$player')) continue;
+
+      final deckAnchor = row.querySelector('a[href*="/decks/"]');
+      final decklistAnchor = row.querySelector('a[href*="/decks/list/"]');
+      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
+      dom.Element? deckImage;
+      dom.Element? deckNode = deckAnchor;
+      for (var depth = 0; deckNode != null && depth < 5; depth++) {
+        deckImage ??= deckNode.querySelector('img[data-src], img[src]');
+        if (deckImage != null) break;
+        deckNode = deckNode.parent;
+      }
+      final rawDeckImage = deckImage?.attributes['data-src'] ?? deckImage?.attributes['src'] ?? '';
+      final deckImageUrl = rawDeckImage.isEmpty ? '' : Uri.parse(_baseUrl).resolve(rawDeckImage).toString();
+
+      results.add(LimitlessStanding(
+        placing: placing,
+        player: player,
+        country: country,
+        deck: deckAnchor?.text.trim() ?? '',
+        decklistUrl: decklistAnchor == null
+            ? ''
+            : Uri.parse(_baseUrl).resolve(
+                decklistAnchor.attributes['href'] ?? '',
+              ).toString(),
+        deckImageUrl: deckImageUrl,
+      ));
+    }
+    return results;
+  }
+
+  void dispose() => _client.close();
+}
+).firstMatch(cleaned);
+    if (match == null) return false;
+    final month = months[match.group(1)!.toLowerCase()];
+    if (month == null) return false;
+    final date = DateTime(
+      int.parse(match.group(3)!),
+      month,
+      int.parse(match.group(2)!),
+    );
     final now = DateTime.now();
-    final cutoff = now.subtract(const Duration(days: 365));
-    final tournaments = (await fetchTournaments()).where((tournament) {
-      final date = _searchDate(tournament.date);
-      return date != null && !date.isBefore(cutoff) && !date.isAfter(now);
-    }).toList();
-    final candidates = <LimitlessCardDeckMatch>[];
-    final seenUrls = <String>{};
-
-    // Load tournament standings concurrently instead of waiting for each event.
-    var tournamentIndex = 0;
-    Future<void> standingsWorker() async {
-      while (true) {
-        final index = tournamentIndex++;
-        if (index >= tournaments.length) return;
-        final tournament = tournaments[index];
-        try {
-          final standings = await fetchStandings(tournament.id);
-          for (final standing in standings) {
-            final url = standing.decklistUrl;
-            if (url.isEmpty || !seenUrls.add(url)) continue;
-            candidates.add(LimitlessCardDeckMatch(
-              tournament: tournament,
-              standing: standing,
-              decklistUrl: url,
-            ));
-          }
-        } catch (error) {
-          debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
-        }
-      }
-    }
-
-    await Future.wait(List.generate(
-      tournaments.length < 12 ? tournaments.length : 12,
-      (_) => standingsWorker(),
-    ));
-
-    final matches = <LimitlessCardDeckMatch>[];
-    var next = 0;
-    var completed = 0;
-    Future<void> deckWorker() async {
-      while (true) {
-        final index = next++;
-        if (index >= candidates.length) return;
-        final candidate = candidates[index];
-        try {
-          // This endpoint reads only the decklist HTML and caches card names.
-          // Do not call fetchDecklist here: it resolves images by requesting
-          // every individual card page, which is unnecessary for text search.
-          final names = await _fetchCardNamesForSearch(candidate.decklistUrl);
-          if (names.any((name) =>
-              name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
-            matches.add(candidate);
-          }
-        } catch (error) {
-          debugPrint('Falha ao pesquisar deck ${candidate.decklistUrl}: $error');
-        } finally {
-          completed++;
-          onProgress?.call(completed, candidates.length);
-        }
-      }
-    }
-
-    await Future.wait(List.generate(
-      candidates.length < 24 ? candidates.length : 24,
-      (_) => deckWorker(),
-    ));
-    return matches;
-  }
-
-  @visibleForTesting
-  static List<LimitlessDeckCard> parseDecklist(String source) {
-    final document = html_parser.parse(source);
-    final cards = <LimitlessDeckCard>[];
-    final seen = <String>{};
-
-    for (final link in document.querySelectorAll('a[href*="/cards/"]')) {
-      final href = link.attributes['href'] ?? '';
-      final path = Uri.tryParse(href)?.pathSegments ?? const <String>[];
-      if (path.length < 3 || path[path.length - 3] != 'cards') continue;
-
-      final linkText = link.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      var quantity = 0;
-      var name = linkText;
-
-      // Current grouped layout may include the quantity in the card link.
-      final inlineMatch = RegExp(r'^(\d+)\s+(.+)$').firstMatch(linkText);
-      if (inlineMatch != null) {
-        quantity = int.tryParse(inlineMatch.group(1) ?? '') ?? 0;
-        name = inlineMatch.group(2)?.trim() ?? '';
-      }
-
-      // Legacy public decklists keep the quantity in the first table cell.
-      if (quantity == 0) {
-        dom.Element? row = link.parent;
-        while (row != null && row.localName != 'tr') {
-          row = row.parent;
-        }
-        if (row != null) {
-          final cells = row.querySelectorAll('td');
-          if (cells.isNotEmpty) {
-            quantity = int.tryParse(cells.first.text.trim()) ?? 0;
-          }
-        }
-      }
-
-      // Some grouped layouts put the quantity in a nearby wrapper.
-      if (quantity == 0) {
-        dom.Element? ancestor = link.parent;
-        for (var depth = 0; ancestor != null && depth < 4; depth++) {
-          final text = ancestor.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-          final match = RegExp(r'^(\d+)\s+(.+)$').firstMatch(text);
-          if (match != null) {
-            quantity = int.tryParse(match.group(1) ?? '') ?? 0;
-            if (linkText.isEmpty) name = match.group(2)?.trim() ?? '';
-            break;
-          }
-          ancestor = ancestor.parent;
-        }
-      }
-
-      if (quantity < 1 || quantity > 60 || name.isEmpty) continue;
-
-      final number = path.last;
-      final collectionId = path[path.length - 2];
-      final key = '$name|$number|$collectionId';
-      if (!seen.add(key)) continue;
-
-      // O HTML da decklist contém um selo da coleção perto do link da carta.
-      // Não usar esse IMG: a arte completa vem do CDN oficial do Limitless.
-      // O CDN usa sempre três dígitos no número da carta (ex.: 016, 062, 095).
-      final normalizedNumber = number.padLeft(3, '0');
-      final imageUrl =
-          'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/'
-          '${collectionId}/${collectionId}_${normalizedNumber}_R_EN.png';
-
-      cards.add(LimitlessDeckCard(
-        quantity: quantity,
-        name: name,
-        number: number,
-        collectionId: collectionId,
-        collectionName: '',
-        imageUrl: imageUrl,
-      ));
-    }
-    return cards;
-  }
-
-  @visibleForTesting
-  static List<LimitlessTournament> parseTournamentList(String source) {
-    final document = html_parser.parse(source);
-    final results = <LimitlessTournament>[];
-    final seen = <String>{};
-
-    for (final row in document.querySelectorAll('table tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 4) continue;
-
-      dom.Element? tournamentLink;
-      for (final anchor in row.querySelectorAll('a[href]')) {
-        final href = anchor.attributes['href'] ?? '';
-        if (RegExp(r'^/tournaments/\d+/?$').hasMatch(href)) {
-          tournamentLink = anchor;
-          break;
-        }
-      }
-      if (tournamentLink == null) continue;
-
-      final href = tournamentLink.attributes['href']!;
-      final id = RegExp(r'/tournaments/(\d+)').firstMatch(href)?.group(1) ?? '';
-      if (id.isEmpty || !seen.add(id)) continue;
-
-      final texts = cells.map((cell) => cell.text.trim()).toList();
-      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
-      final playerCounts = texts
-          .map((value) => int.tryParse(value.replaceAll(',', '').replaceAll('.', '')))
-          .whereType<int>()
-          .toList();
-      final format = texts.firstWhere(
-        (value) => value.toLowerCase().contains('standard') ||
-            value.toLowerCase().contains('expanded') ||
-            value.toLowerCase().contains('gym'),
-        orElse: () => '',
-      );
-      final winner = cells.isNotEmpty ? cells.last.text.trim() : '';
-
-      results.add(LimitlessTournament(
-        id: id,
-        name: tournamentLink.text.trim(),
-        date: cells.first.text.trim(),
-        country: country,
-        players: playerCounts.isEmpty ? null : playerCounts.last,
-        winner: winner,
-        format: format,
-        category: _categoryFromName(tournamentLink.text.trim()),
-      ));
-    }
-    return results;
-  }
-
-  @visibleForTesting
-  static List<LimitlessStanding> parseStandings(String source) {
-    final document = html_parser.parse(source);
-    final results = <LimitlessStanding>[];
-    final seen = <String>{};
-
-    for (final row in document.querySelectorAll('table tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 3) continue;
-      final placing = int.tryParse(cells.first.text.trim().replaceAll(RegExp(r'[^0-9]'), ''));
-      if (placing == null) continue;
-
-      final playerAnchor = row.querySelector('a[href*="/players/"]');
-      final player = playerAnchor?.text.trim() ??
-          (cells.length > 1 ? cells[1].text.trim() : '');
-      if (player.isEmpty || !seen.add('$placing|$player')) continue;
-
-      final deckAnchor = row.querySelector('a[href*="/decks/"]');
-      final decklistAnchor = row.querySelector('a[href*="/decks/list/"]');
-      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
-      dom.Element? deckImage;
-      dom.Element? deckNode = deckAnchor;
-      for (var depth = 0; deckNode != null && depth < 5; depth++) {
-        deckImage ??= deckNode.querySelector('img[data-src], img[src]');
-        if (deckImage != null) break;
-        deckNode = deckNode.parent;
-      }
-      final rawDeckImage = deckImage?.attributes['data-src'] ?? deckImage?.attributes['src'] ?? '';
-      final deckImageUrl = rawDeckImage.isEmpty ? '' : Uri.parse(_baseUrl).resolve(rawDeckImage).toString();
-
-      results.add(LimitlessStanding(
-        placing: placing,
-        player: player,
-        country: country,
-        deck: deckAnchor?.text.trim() ?? '',
-        decklistUrl: decklistAnchor == null
-            ? ''
-            : Uri.parse(_baseUrl).resolve(
-                decklistAnchor.attributes['href'] ?? '',
-              ).toString(),
-        deckImageUrl: deckImageUrl,
-      ));
-    }
-    return results;
-  }
-
-  void dispose() => _client.close();
-}
-).firstMatch(cleaned);
-    if (m != null) {
-      final month = months[m.group(2)!.toLowerCase()];
-      if (month != null) return DateTime(int.parse(m.group(3)!), month, int.parse(m.group(1)!));
-    }
-    m = RegExp(r'^([A-Za-z]+) (\\d{1,2}) (\\d{4})
-    String cardName, {
-    void Function(int completed, int total)? onProgress,
-  }) async {
-    final query = cardName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-    if (query.isEmpty) return [];
-
-    final tournaments = await fetchTournaments();
-    final candidates = <LimitlessCardDeckMatch>[];
-    final seenUrls = <String>{};
-
-    // Load tournament standings concurrently instead of waiting for each event.
-    var tournamentIndex = 0;
-    Future<void> standingsWorker() async {
-      while (true) {
-        final index = tournamentIndex++;
-        if (index >= tournaments.length) return;
-        final tournament = tournaments[index];
-        try {
-          final standings = await fetchStandings(tournament.id);
-          for (final standing in standings) {
-            final url = standing.decklistUrl;
-            if (url.isEmpty || !seenUrls.add(url)) continue;
-            candidates.add(LimitlessCardDeckMatch(
-              tournament: tournament,
-              standing: standing,
-              decklistUrl: url,
-            ));
-          }
-        } catch (error) {
-          debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
-        }
-      }
-    }
-
-    await Future.wait(List.generate(
-      tournaments.length < 12 ? tournaments.length : 12,
-      (_) => standingsWorker(),
-    ));
-
-    final matches = <LimitlessCardDeckMatch>[];
-    var next = 0;
-    var completed = 0;
-    Future<void> deckWorker() async {
-      while (true) {
-        final index = next++;
-        if (index >= candidates.length) return;
-        final candidate = candidates[index];
-        try {
-          // This endpoint reads only the decklist HTML and caches card names.
-          // Do not call fetchDecklist here: it resolves images by requesting
-          // every individual card page, which is unnecessary for text search.
-          final names = await _fetchCardNamesForSearch(candidate.decklistUrl);
-          if (names.any((name) =>
-              name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
-            matches.add(candidate);
-          }
-        } catch (error) {
-          debugPrint('Falha ao pesquisar deck ${candidate.decklistUrl}: $error');
-        } finally {
-          completed++;
-          onProgress?.call(completed, candidates.length);
-        }
-      }
-    }
-
-    await Future.wait(List.generate(
-      candidates.length < 24 ? candidates.length : 24,
-      (_) => deckWorker(),
-    ));
-    return matches;
-  }
-
-  @visibleForTesting
-  static List<LimitlessDeckCard> parseDecklist(String source) {
-    final document = html_parser.parse(source);
-    final cards = <LimitlessDeckCard>[];
-    final seen = <String>{};
-
-    for (final link in document.querySelectorAll('a[href*="/cards/"]')) {
-      final href = link.attributes['href'] ?? '';
-      final path = Uri.tryParse(href)?.pathSegments ?? const <String>[];
-      if (path.length < 3 || path[path.length - 3] != 'cards') continue;
-
-      final linkText = link.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      var quantity = 0;
-      var name = linkText;
-
-      // Current grouped layout may include the quantity in the card link.
-      final inlineMatch = RegExp(r'^(\d+)\s+(.+)$').firstMatch(linkText);
-      if (inlineMatch != null) {
-        quantity = int.tryParse(inlineMatch.group(1) ?? '') ?? 0;
-        name = inlineMatch.group(2)?.trim() ?? '';
-      }
-
-      // Legacy public decklists keep the quantity in the first table cell.
-      if (quantity == 0) {
-        dom.Element? row = link.parent;
-        while (row != null && row.localName != 'tr') {
-          row = row.parent;
-        }
-        if (row != null) {
-          final cells = row.querySelectorAll('td');
-          if (cells.isNotEmpty) {
-            quantity = int.tryParse(cells.first.text.trim()) ?? 0;
-          }
-        }
-      }
-
-      // Some grouped layouts put the quantity in a nearby wrapper.
-      if (quantity == 0) {
-        dom.Element? ancestor = link.parent;
-        for (var depth = 0; ancestor != null && depth < 4; depth++) {
-          final text = ancestor.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-          final match = RegExp(r'^(\d+)\s+(.+)$').firstMatch(text);
-          if (match != null) {
-            quantity = int.tryParse(match.group(1) ?? '') ?? 0;
-            if (linkText.isEmpty) name = match.group(2)?.trim() ?? '';
-            break;
-          }
-          ancestor = ancestor.parent;
-        }
-      }
-
-      if (quantity < 1 || quantity > 60 || name.isEmpty) continue;
-
-      final number = path.last;
-      final collectionId = path[path.length - 2];
-      final key = '$name|$number|$collectionId';
-      if (!seen.add(key)) continue;
-
-      // O HTML da decklist contém um selo da coleção perto do link da carta.
-      // Não usar esse IMG: a arte completa vem do CDN oficial do Limitless.
-      // O CDN usa sempre três dígitos no número da carta (ex.: 016, 062, 095).
-      final normalizedNumber = number.padLeft(3, '0');
-      final imageUrl =
-          'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/'
-          '${collectionId}/${collectionId}_${normalizedNumber}_R_EN.png';
-
-      cards.add(LimitlessDeckCard(
-        quantity: quantity,
-        name: name,
-        number: number,
-        collectionId: collectionId,
-        collectionName: '',
-        imageUrl: imageUrl,
-      ));
-    }
-    return cards;
-  }
-
-  @visibleForTesting
-  static List<LimitlessTournament> parseTournamentList(String source) {
-    final document = html_parser.parse(source);
-    final results = <LimitlessTournament>[];
-    final seen = <String>{};
-
-    for (final row in document.querySelectorAll('table tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 4) continue;
-
-      dom.Element? tournamentLink;
-      for (final anchor in row.querySelectorAll('a[href]')) {
-        final href = anchor.attributes['href'] ?? '';
-        if (RegExp(r'^/tournaments/\d+/?$').hasMatch(href)) {
-          tournamentLink = anchor;
-          break;
-        }
-      }
-      if (tournamentLink == null) continue;
-
-      final href = tournamentLink.attributes['href']!;
-      final id = RegExp(r'/tournaments/(\d+)').firstMatch(href)?.group(1) ?? '';
-      if (id.isEmpty || !seen.add(id)) continue;
-
-      final texts = cells.map((cell) => cell.text.trim()).toList();
-      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
-      final playerCounts = texts
-          .map((value) => int.tryParse(value.replaceAll(',', '').replaceAll('.', '')))
-          .whereType<int>()
-          .toList();
-      final format = texts.firstWhere(
-        (value) => value.toLowerCase().contains('standard') ||
-            value.toLowerCase().contains('expanded') ||
-            value.toLowerCase().contains('gym'),
-        orElse: () => '',
-      );
-      final winner = cells.isNotEmpty ? cells.last.text.trim() : '';
-
-      results.add(LimitlessTournament(
-        id: id,
-        name: tournamentLink.text.trim(),
-        date: cells.first.text.trim(),
-        country: country,
-        players: playerCounts.isEmpty ? null : playerCounts.last,
-        winner: winner,
-        format: format,
-        category: _categoryFromName(tournamentLink.text.trim()),
-      ));
-    }
-    return results;
-  }
-
-  @visibleForTesting
-  static List<LimitlessStanding> parseStandings(String source) {
-    final document = html_parser.parse(source);
-    final results = <LimitlessStanding>[];
-    final seen = <String>{};
-
-    for (final row in document.querySelectorAll('table tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 3) continue;
-      final placing = int.tryParse(cells.first.text.trim().replaceAll(RegExp(r'[^0-9]'), ''));
-      if (placing == null) continue;
-
-      final playerAnchor = row.querySelector('a[href*="/players/"]');
-      final player = playerAnchor?.text.trim() ??
-          (cells.length > 1 ? cells[1].text.trim() : '');
-      if (player.isEmpty || !seen.add('$placing|$player')) continue;
-
-      final deckAnchor = row.querySelector('a[href*="/decks/"]');
-      final decklistAnchor = row.querySelector('a[href*="/decks/list/"]');
-      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
-      dom.Element? deckImage;
-      dom.Element? deckNode = deckAnchor;
-      for (var depth = 0; deckNode != null && depth < 5; depth++) {
-        deckImage ??= deckNode.querySelector('img[data-src], img[src]');
-        if (deckImage != null) break;
-        deckNode = deckNode.parent;
-      }
-      final rawDeckImage = deckImage?.attributes['data-src'] ?? deckImage?.attributes['src'] ?? '';
-      final deckImageUrl = rawDeckImage.isEmpty ? '' : Uri.parse(_baseUrl).resolve(rawDeckImage).toString();
-
-      results.add(LimitlessStanding(
-        placing: placing,
-        player: player,
-        country: country,
-        deck: deckAnchor?.text.trim() ?? '',
-        decklistUrl: decklistAnchor == null
-            ? ''
-            : Uri.parse(_baseUrl).resolve(
-                decklistAnchor.attributes['href'] ?? '',
-              ).toString(),
-        deckImageUrl: deckImageUrl,
-      ));
-    }
-    return results;
-  }
-
-  void dispose() => _client.close();
-}
-).firstMatch(cleaned);
-    if (m != null) {
-      final month = months[m.group(1)!.toLowerCase()];
-      if (month != null) return DateTime(int.parse(m.group(3)!), month, int.parse(m.group(2)!));
-    }
-    m = RegExp(r'^(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})
-    String cardName, {
-    void Function(int completed, int total)? onProgress,
-  }) async {
-    final query = cardName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-    if (query.isEmpty) return [];
-
-    final tournaments = await fetchTournaments();
-    final candidates = <LimitlessCardDeckMatch>[];
-    final seenUrls = <String>{};
-
-    // Load tournament standings concurrently instead of waiting for each event.
-    var tournamentIndex = 0;
-    Future<void> standingsWorker() async {
-      while (true) {
-        final index = tournamentIndex++;
-        if (index >= tournaments.length) return;
-        final tournament = tournaments[index];
-        try {
-          final standings = await fetchStandings(tournament.id);
-          for (final standing in standings) {
-            final url = standing.decklistUrl;
-            if (url.isEmpty || !seenUrls.add(url)) continue;
-            candidates.add(LimitlessCardDeckMatch(
-              tournament: tournament,
-              standing: standing,
-              decklistUrl: url,
-            ));
-          }
-        } catch (error) {
-          debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
-        }
-      }
-    }
-
-    await Future.wait(List.generate(
-      tournaments.length < 12 ? tournaments.length : 12,
-      (_) => standingsWorker(),
-    ));
-
-    final matches = <LimitlessCardDeckMatch>[];
-    var next = 0;
-    var completed = 0;
-    Future<void> deckWorker() async {
-      while (true) {
-        final index = next++;
-        if (index >= candidates.length) return;
-        final candidate = candidates[index];
-        try {
-          // This endpoint reads only the decklist HTML and caches card names.
-          // Do not call fetchDecklist here: it resolves images by requesting
-          // every individual card page, which is unnecessary for text search.
-          final names = await _fetchCardNamesForSearch(candidate.decklistUrl);
-          if (names.any((name) =>
-              name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
-            matches.add(candidate);
-          }
-        } catch (error) {
-          debugPrint('Falha ao pesquisar deck ${candidate.decklistUrl}: $error');
-        } finally {
-          completed++;
-          onProgress?.call(completed, candidates.length);
-        }
-      }
-    }
-
-    await Future.wait(List.generate(
-      candidates.length < 24 ? candidates.length : 24,
-      (_) => deckWorker(),
-    ));
-    return matches;
-  }
-
-  @visibleForTesting
-  static List<LimitlessDeckCard> parseDecklist(String source) {
-    final document = html_parser.parse(source);
-    final cards = <LimitlessDeckCard>[];
-    final seen = <String>{};
-
-    for (final link in document.querySelectorAll('a[href*="/cards/"]')) {
-      final href = link.attributes['href'] ?? '';
-      final path = Uri.tryParse(href)?.pathSegments ?? const <String>[];
-      if (path.length < 3 || path[path.length - 3] != 'cards') continue;
-
-      final linkText = link.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      var quantity = 0;
-      var name = linkText;
-
-      // Current grouped layout may include the quantity in the card link.
-      final inlineMatch = RegExp(r'^(\d+)\s+(.+)$').firstMatch(linkText);
-      if (inlineMatch != null) {
-        quantity = int.tryParse(inlineMatch.group(1) ?? '') ?? 0;
-        name = inlineMatch.group(2)?.trim() ?? '';
-      }
-
-      // Legacy public decklists keep the quantity in the first table cell.
-      if (quantity == 0) {
-        dom.Element? row = link.parent;
-        while (row != null && row.localName != 'tr') {
-          row = row.parent;
-        }
-        if (row != null) {
-          final cells = row.querySelectorAll('td');
-          if (cells.isNotEmpty) {
-            quantity = int.tryParse(cells.first.text.trim()) ?? 0;
-          }
-        }
-      }
-
-      // Some grouped layouts put the quantity in a nearby wrapper.
-      if (quantity == 0) {
-        dom.Element? ancestor = link.parent;
-        for (var depth = 0; ancestor != null && depth < 4; depth++) {
-          final text = ancestor.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-          final match = RegExp(r'^(\d+)\s+(.+)$').firstMatch(text);
-          if (match != null) {
-            quantity = int.tryParse(match.group(1) ?? '') ?? 0;
-            if (linkText.isEmpty) name = match.group(2)?.trim() ?? '';
-            break;
-          }
-          ancestor = ancestor.parent;
-        }
-      }
-
-      if (quantity < 1 || quantity > 60 || name.isEmpty) continue;
-
-      final number = path.last;
-      final collectionId = path[path.length - 2];
-      final key = '$name|$number|$collectionId';
-      if (!seen.add(key)) continue;
-
-      // O HTML da decklist contém um selo da coleção perto do link da carta.
-      // Não usar esse IMG: a arte completa vem do CDN oficial do Limitless.
-      // O CDN usa sempre três dígitos no número da carta (ex.: 016, 062, 095).
-      final normalizedNumber = number.padLeft(3, '0');
-      final imageUrl =
-          'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/'
-          '${collectionId}/${collectionId}_${normalizedNumber}_R_EN.png';
-
-      cards.add(LimitlessDeckCard(
-        quantity: quantity,
-        name: name,
-        number: number,
-        collectionId: collectionId,
-        collectionName: '',
-        imageUrl: imageUrl,
-      ));
-    }
-    return cards;
-  }
-
-  @visibleForTesting
-  static List<LimitlessTournament> parseTournamentList(String source) {
-    final document = html_parser.parse(source);
-    final results = <LimitlessTournament>[];
-    final seen = <String>{};
-
-    for (final row in document.querySelectorAll('table tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 4) continue;
-
-      dom.Element? tournamentLink;
-      for (final anchor in row.querySelectorAll('a[href]')) {
-        final href = anchor.attributes['href'] ?? '';
-        if (RegExp(r'^/tournaments/\d+/?$').hasMatch(href)) {
-          tournamentLink = anchor;
-          break;
-        }
-      }
-      if (tournamentLink == null) continue;
-
-      final href = tournamentLink.attributes['href']!;
-      final id = RegExp(r'/tournaments/(\d+)').firstMatch(href)?.group(1) ?? '';
-      if (id.isEmpty || !seen.add(id)) continue;
-
-      final texts = cells.map((cell) => cell.text.trim()).toList();
-      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
-      final playerCounts = texts
-          .map((value) => int.tryParse(value.replaceAll(',', '').replaceAll('.', '')))
-          .whereType<int>()
-          .toList();
-      final format = texts.firstWhere(
-        (value) => value.toLowerCase().contains('standard') ||
-            value.toLowerCase().contains('expanded') ||
-            value.toLowerCase().contains('gym'),
-        orElse: () => '',
-      );
-      final winner = cells.isNotEmpty ? cells.last.text.trim() : '';
-
-      results.add(LimitlessTournament(
-        id: id,
-        name: tournamentLink.text.trim(),
-        date: cells.first.text.trim(),
-        country: country,
-        players: playerCounts.isEmpty ? null : playerCounts.last,
-        winner: winner,
-        format: format,
-        category: _categoryFromName(tournamentLink.text.trim()),
-      ));
-    }
-    return results;
-  }
-
-  @visibleForTesting
-  static List<LimitlessStanding> parseStandings(String source) {
-    final document = html_parser.parse(source);
-    final results = <LimitlessStanding>[];
-    final seen = <String>{};
-
-    for (final row in document.querySelectorAll('table tr')) {
-      final cells = row.querySelectorAll('td');
-      if (cells.length < 3) continue;
-      final placing = int.tryParse(cells.first.text.trim().replaceAll(RegExp(r'[^0-9]'), ''));
-      if (placing == null) continue;
-
-      final playerAnchor = row.querySelector('a[href*="/players/"]');
-      final player = playerAnchor?.text.trim() ??
-          (cells.length > 1 ? cells[1].text.trim() : '');
-      if (player.isEmpty || !seen.add('$placing|$player')) continue;
-
-      final deckAnchor = row.querySelector('a[href*="/decks/"]');
-      final decklistAnchor = row.querySelector('a[href*="/decks/list/"]');
-      final country = row.querySelector('img[alt]')?.attributes['alt'] ?? '';
-      dom.Element? deckImage;
-      dom.Element? deckNode = deckAnchor;
-      for (var depth = 0; deckNode != null && depth < 5; depth++) {
-        deckImage ??= deckNode.querySelector('img[data-src], img[src]');
-        if (deckImage != null) break;
-        deckNode = deckNode.parent;
-      }
-      final rawDeckImage = deckImage?.attributes['data-src'] ?? deckImage?.attributes['src'] ?? '';
-      final deckImageUrl = rawDeckImage.isEmpty ? '' : Uri.parse(_baseUrl).resolve(rawDeckImage).toString();
-
-      results.add(LimitlessStanding(
-        placing: placing,
-        player: player,
-        country: country,
-        deck: deckAnchor?.text.trim() ?? '',
-        decklistUrl: decklistAnchor == null
-            ? ''
-            : Uri.parse(_baseUrl).resolve(
-                decklistAnchor.attributes['href'] ?? '',
-              ).toString(),
-        deckImageUrl: deckImageUrl,
-      ));
-    }
-    return results;
-  }
-
-  void dispose() => _client.close();
-}
-).firstMatch(cleaned);
-    if (m != null) return DateTime(int.parse(m.group(3)!), int.parse(m.group(2)!), int.parse(m.group(1)!));
-    return null;
+    return !date.isBefore(now.subtract(const Duration(days: 365))) &&
+        !date.isAfter(now);
   }
 
   Future<List<LimitlessCardDeckMatch>> searchDecksByCard(
