@@ -171,29 +171,51 @@ class CollectionImportService {
     File sharedIndex,
     List<Map<String, dynamic>> newCards,
   ) async {
+    // Keep every top-level field from the existing catalog. Some app builds
+    // store collection metadata, schema information and ordering alongside cards.
+    final payload = <String, dynamic>{};
     final existing = <Map<String, dynamic>>[];
     if (await sharedIndex.exists()) {
       final decoded = jsonDecode(await sharedIndex.readAsString());
-      if (decoded is Map && decoded['cards'] is List) {
-        for (final item in decoded['cards']) {
-          if (item is Map) existing.add(Map<String, dynamic>.from(item));
+      if (decoded is! Map || decoded['cards'] is! List) {
+        throw const FormatException(
+          'O índice global existe, mas não possui o formato esperado. O arquivo original foi preservado.',
+        );
+      }
+      payload.addAll(Map<String, dynamic>.from(decoded));
+      for (final item in decoded['cards'] as List) {
+        if (item is! Map) {
+          throw const FormatException(
+            'O índice global contém uma entrada de carta inválida. O arquivo original foi preservado.',
+          );
         }
+        existing.add(Map<String, dynamic>.from(item));
       }
     }
+
     final keys = existing.map(_cardKey).toSet();
     for (final card in newCards) {
-      if (keys.add(_cardKey(card))) existing.add(card);
+      if (keys.add(_cardKey(card))) existing.add(Map<String, dynamic>.from(card));
     }
-    final payload = <String, dynamic>{
-      'version': 1,
-      'generatedAt': DateTime.now().toIso8601String(),
-      'cards': existing,
-    };
+
+    payload['version'] ??= 1;
+    payload['generatedAt'] = DateTime.now().toIso8601String();
+    payload['cards'] = existing;
+
     await sharedIndex.parent.create(recursive: true);
     final temp = File('${sharedIndex.path}.tmp');
-    await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(payload), flush: true);
-    if (await sharedIndex.exists()) await sharedIndex.delete();
-    await temp.rename(sharedIndex.path);
+    try {
+      await temp.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(payload),
+        flush: true,
+      );
+      // On Android/Linux rename within the same directory replaces atomically;
+      // never delete the only valid copy before the new index is ready.
+      await temp.rename(sharedIndex.path);
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
   }
 
   static String _cardKey(Map<String, dynamic> card) =>
