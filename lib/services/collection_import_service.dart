@@ -32,15 +32,42 @@ class CollectionImportService {
     }
 
     final metadataFile = await _findMetadata(source);
-    if (metadataFile == null) {
-      throw const FormatException(
-        'Catálogo não encontrado. A pasta precisa conter collection.json ou dados_cartas.json com uma lista "cards".',
-      );
+    Map<String, dynamic>? decoded;
+    if (metadataFile != null) {
+      final value = jsonDecode(await metadataFile.readAsString());
+      if (value is Map && value['cards'] is List) {
+        decoded = Map<String, dynamic>.from(value);
+      }
     }
 
-    final decoded = jsonDecode(await metadataFile.readAsString());
-    if (decoded is! Map || decoded['cards'] is! List) {
-      throw const FormatException('O catálogo precisa conter uma lista "cards".');
+    // Also support the crawler's usual layout: image-only collection folder
+    // plus the app-wide /sdcard/meuapp/dados_cartas.json index.
+    if (decoded == null && await sharedIndex.exists()) {
+      final global = jsonDecode(await sharedIndex.readAsString());
+      if (global is Map && global['cards'] is List) {
+        final folder = _folderName(source);
+        final prefix = folder.contains('_') ? folder.substring(0, folder.indexOf('_')) : '';
+        final folderName = _normalizeName(folder.replaceFirst(RegExp(r'^\\d+_'), ''));
+        final matches = (global['cards'] as List).whereType<Map>().where((item) {
+          final cardId = (item['collectionId'] ?? '').toString();
+          final cardName = _normalizeName((item['collectionName'] ?? '').toString());
+          return (prefix.isNotEmpty && cardId == prefix) ||
+              (folderName.isNotEmpty && cardName == folderName);
+        }).map((item) => Map<String, dynamic>.from(item)).toList();
+        if (matches.isNotEmpty) {
+          decoded = {
+            'collectionId': matches.first['collectionId'],
+            'collectionName': matches.first['collectionName'],
+            'cards': matches,
+          };
+        }
+      }
+    }
+
+    if (decoded == null || decoded['cards'] is! List) {
+      throw const FormatException(
+        'Não encontrei catálogo nesta pasta nem cartas correspondentes no índice /sdcard/meuapp/dados_cartas.json.',
+      );
     }
 
     final cards = (decoded['cards'] as List)
