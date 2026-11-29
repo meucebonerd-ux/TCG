@@ -1,14 +1,18 @@
 import fs from 'node:fs/promises';
 import * as cheerio from 'cheerio';
 import { GhostClient } from 'ghostfetch';
+import { mergeCollectionRecords } from './catalog-index.mjs';
 
-const COLLECTION_ID = String(process.env.COLLECTION_ID ?? '111247').trim();
-const COLLECTION_NAME = String(process.env.COLLECTION_NAME ?? 'Delta Reign').trim();
-const COLLECTION_SLUG = String(process.env.COLLECTION_SLUG ?? 'delta-reign').trim();
-const TCGDEX_SET_ID = String(process.env.TCGDEX_SET_ID ?? 'me06').trim();
+const COLLECTION_ID = String(process.env.COLLECTION_ID ?? '').trim();
+const COLLECTION_NAME = String(process.env.COLLECTION_NAME ?? '').trim();
+const COLLECTION_SLUG = String(process.env.COLLECTION_SLUG ?? '').trim() ||
+  COLLECTION_NAME.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const TCGDEX_SET_ID = String(process.env.TCGDEX_SET_ID ?? '').trim();
 const TCGCOLLECTOR_URL = String(process.env.TCGCOLLECTOR_URL ??
   `https://www.tcgcollector.com/sets/${COLLECTION_ID}/${COLLECTION_SLUG}?setCardCountMode=anyCardVariant`).trim();
-const EXPECTED_COUNT = Number(process.env.EXPECTED_COUNT ?? 141) || null;
+const expectedCountRaw = String(process.env.EXPECTED_COUNT ?? '').trim();
+const EXPECTED_COUNT = expectedCountRaw ? Number(expectedCountRaw) : null;
 const OUTPUT = 'assets/data/dados_cartas.json';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const KNOWN_TYPES = ['Grass','Fire','Water','Lightning','Psychic','Fighting','Darkness','Metal','Fairy','Dragon','Colorless'];
@@ -96,8 +100,11 @@ function energyElementalType(name, types) {
 }
 
 async function main() {
-  if (!COLLECTION_ID || !COLLECTION_NAME || !TCGDEX_SET_ID) {
-    throw new Error('ID, nome da coleção e ID TCGdex são obrigatórios.');
+  if (!/^\\d+$/.test(COLLECTION_ID) || !COLLECTION_NAME || !COLLECTION_SLUG || !TCGDEX_SET_ID) {
+    throw new Error('Informe COLLECTION_ID numérico, COLLECTION_NAME e TCGDEX_SET_ID.');
+  }
+  if (EXPECTED_COUNT !== null && (!Number.isSafeInteger(EXPECTED_COUNT) || EXPECTED_COUNT <= 0)) {
+    throw new Error('EXPECTED_COUNT deve ser um inteiro positivo ou ficar vazio.');
   }
   console.log(`[INÍCIO] ${COLLECTION_NAME} — TCG Collector ${COLLECTION_ID}; TCGdex ${TCGDEX_SET_ID}`);
   const collectorHtml = await getHtml(TCGCOLLECTOR_URL);
@@ -188,17 +195,18 @@ async function main() {
   let previous = { version: 1, cards: [] };
   try {
     previous = JSON.parse(await fs.readFile(OUTPUT, 'utf8'));
-    if (!previous || !Array.isArray(previous.cards)) throw new Error('Estrutura de índice inválida.');
+    if (!previous || !Array.isArray(previous.cards) ||
+        previous.cards.some(card => !card || typeof card !== 'object' || Array.isArray(card))) {
+      throw new Error('Estrutura de índice inválida. Arquivo original preservado.');
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const kept = previous.cards.filter(card => String(card.collectionId) !== COLLECTION_ID);
-  const merged = [...kept, ...records];
-  await fs.writeFile(OUTPUT, JSON.stringify({
-    version: 1,
-    generatedAt: new Date().toISOString(),
-    cards: merged,
-  }, null, 2) + '\n');
+  const mergedPayload = mergeCollectionRecords(previous, records, COLLECTION_ID);
+  const tempOutput = `${OUTPUT}.tmp`;
+  await fs.writeFile(tempOutput, JSON.stringify(mergedPayload, null, 2) + '\n');
+  await fs.rename(tempOutput, OUTPUT);
+  const merged = mergedPayload.cards;
   console.log(JSON.stringify({
     collection: COLLECTION_NAME,
     collectionId: COLLECTION_ID,
