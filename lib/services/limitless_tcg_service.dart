@@ -130,6 +130,19 @@ class LimitlessDeckCard {
   });
 }
 
+@immutable
+class LimitlessCardDeckMatch {
+  final LimitlessTournament tournament;
+  final LimitlessStanding standing;
+  final String decklistUrl;
+
+  const LimitlessCardDeckMatch({
+    required this.tournament,
+    required this.standing,
+    required this.decklistUrl,
+  });
+}
+
 /// Reads the public, server-rendered pages of the main Limitless TCG database.
 /// It intentionally does not call play.limitlesstcg.com or its tournament API.
 class LimitlessTcgService {
@@ -283,6 +296,59 @@ class LimitlessTcgService {
       (_) => worker(),
     ));
     return resolved;
+  }
+
+  Future<List<LimitlessCardDeckMatch>> searchDecksByCard(
+    String cardName, {
+    void Function(int completed, int total)? onProgress,
+  }) async {
+    final query = cardName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+    if (query.isEmpty) return [];
+    final tournaments = await fetchTournaments();
+    final candidates = <LimitlessCardDeckMatch>[];
+    final seenUrls = <String>{};
+    for (final tournament in tournaments) {
+      try {
+        final standings = await fetchStandings(tournament.id);
+        for (final standing in standings) {
+          final url = standing.decklistUrl;
+          if (url.isEmpty || !seenUrls.add(url)) continue;
+          candidates.add(LimitlessCardDeckMatch(
+            tournament: tournament,
+            standing: standing,
+            decklistUrl: url,
+          ));
+        }
+      } catch (error) {
+        debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
+      }
+    }
+
+    final matches = <LimitlessCardDeckMatch>[];
+    var next = 0;
+    var completed = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = next++;
+        if (index >= candidates.length) return;
+        final candidate = candidates[index];
+        try {
+          final cards = await fetchDecklist(candidate.decklistUrl);
+          if (cards.any((card) =>
+              card.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
+            matches.add(candidate);
+          }
+        } catch (error) {
+          debugPrint('Falha ao pesquisar deck ${candidate.decklistUrl}: $error');
+        } finally {
+          completed++;
+          onProgress?.call(completed, candidates.length);
+        }
+      }
+    }
+
+    await Future.wait(List.generate(candidates.length < 3 ? candidates.length : 3, (_) => worker()));
+    return matches;
   }
 
   @visibleForTesting
