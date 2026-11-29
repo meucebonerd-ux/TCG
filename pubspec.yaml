@@ -13,6 +13,7 @@ dependencies:
   http: ^1.2.2
   path_provider: ^2.1.1
   permission_handler: ^11.0.1
+  file_picker: ^8.1.7
   shared_preferences: ^2.2.3
 
 dev_dependencies:
