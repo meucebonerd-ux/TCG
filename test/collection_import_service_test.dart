@@ -51,6 +51,39 @@ void main() {
       expect((index['cards'] as List).length, 1);
     });
 
+    test('imports crawler image-only folders using the shared card index', () async {
+      final source = Directory('${temp.path}/999_Nova_Colecao');
+      await source.create(recursive: true);
+      await File('${source.path}/pikachu.png').writeAsBytes([1, 2, 3]);
+      await sharedIndex.parent.create(recursive: true);
+      await sharedIndex.writeAsString(jsonEncode({
+        'version': 1,
+        'cards': [
+          {
+            'collectionId': '999',
+            'collectionName': 'Nova Coleção',
+            'name': 'Pikachu',
+            'number': '001/010',
+            'supertype': 'Pokemon',
+            'types': ['Lightning'],
+            'file': 'pikachu',
+            'slug': 'pikachu'
+          }
+        ]
+      }));
+
+      final result = await CollectionImportService.importDirectory(
+        source: source,
+        destinationRoot: collectionRoot,
+        sharedIndex: sharedIndex,
+      );
+
+      expect(result.id, '999');
+      expect(result.name, 'Nova Coleção');
+      expect(result.cardCount, 1);
+      expect(await File('${result.directory.path}/pikachu.png').exists(), isTrue);
+    });
+
     test('rejects collections without a catalog', () async {
       final source = Directory('${temp.path}/empty');
       await source.create();
