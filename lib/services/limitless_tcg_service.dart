@@ -249,7 +249,7 @@ class LimitlessTcgService {
               ) ??
               document.querySelector('a[href*="images.pokemontcg.io/"]') ??
               document.querySelector(
-                'a[href$=".png"], a[href$=".jpg"], a[href$=".webp"]',
+                r'a[href$=".png"], a[href$=".jpg"], a[href$=".webp"]',
               );
           final imageElement = document.querySelector(
             'img[data-src*="limitlesstcg.nyc3.cdn.digitaloceanspaces.com"], '
