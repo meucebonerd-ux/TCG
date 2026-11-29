@@ -166,10 +166,10 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                           child: GridView.builder(
                             padding: const EdgeInsets.fromLTRB(6, 0, 6, 16),
                             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 5,
-                              childAspectRatio: 0.52,
-                              crossAxisSpacing: 5,
-                              mainAxisSpacing: 7,
+                              crossAxisCount: 3,
+                              childAspectRatio: 0.62,
+                              crossAxisSpacing: 8,
+                              mainAxisSpacing: 10,
                             ),
                             itemCount: _cards.length,
                             itemBuilder: (context, index) {
@@ -179,24 +179,24 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                                 child: InkWell(
                                   onTap: deckCard.imageUrl.isEmpty ? null : () => _showImage(deckCard.imageUrl),
                                   child: Padding(
-                                    padding: const EdgeInsets.all(3),
+                                    padding: const EdgeInsets.all(5),
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.stretch,
                                       children: [
                                         Expanded(
                                           child: deckCard.imageUrl.isEmpty
-                                              ? const Center(child: Icon(Icons.image_not_supported_outlined, size: 22))
+                                              ? const Center(child: Icon(Icons.image_not_supported_outlined, size: 30))
                                               : Image.network(deckCard.imageUrl, fit: BoxFit.contain,
-                                                  errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 20))),
+                                                  errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 26))),
                                         ),
                                         const SizedBox(height: 3),
                                         Text(deckCard.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                                         const SizedBox(height: 1),
                                         Row(
                                           children: [
-                                            Expanded(child: Text('${deckCard.collectionId.toUpperCase()} ${deckCard.number}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 8))),
-                                            Text('×${deckCard.quantity}', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600)),
+                                            Expanded(child: Text('${deckCard.collectionId.toUpperCase()} ${deckCard.number}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9))),
+                                            Text('×${deckCard.quantity}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
                                           ],
                                         ),
                                       ],
