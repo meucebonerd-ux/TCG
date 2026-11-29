@@ -183,7 +183,8 @@ void main() {
             'collectionId': '111254', 'collectionName': 'Aura Seeker',
             'name': 'Fight Arena', 'number': '078/078', 'numberSort': 78,
             'file': 'fight-arena.webp', 'slug': 'fight-arena-aura-seeker-078-078',
-            'stage': 'BASIC', 'supertype': 'Trainer', 'trainerSubtype': 'Stadium'
+            'stage': 'BASIC', 'supertype': 'Trainer', 'trainerSubtype': 'Stadium',
+            'rulesText': 'You may play only 1 Stadium card during your turn.'
           }
         ]
       }));
@@ -204,8 +205,8 @@ void main() {
       expect(pokemon['types'], ['Grass']);
       expect(pokemon['trainerSubtype'], isNull);
       expect(trainer['supertype'], 'Trainer');
-      expect(trainer['trainerSubtype'], isNull);
-      expect(trainer['needsReview'], isTrue);
+      expect(trainer['trainerSubtype'], 'Stadium');
+      expect(trainer['needsReview'], isNot(true));
       expect(await File('${result.directory.path}/metadata_Aura_Seeker_111254.json').exists(), isTrue);
     });
 
