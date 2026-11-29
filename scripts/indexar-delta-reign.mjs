@@ -100,7 +100,7 @@ function energyElementalType(name, types) {
 }
 
 async function main() {
-  if (!/^\\d+$/.test(COLLECTION_ID) || !COLLECTION_NAME || !COLLECTION_SLUG || !TCGDEX_SET_ID) {
+  if (!/^\d+$/.test(COLLECTION_ID) || !COLLECTION_NAME || !COLLECTION_SLUG || !TCGDEX_SET_ID) {
     throw new Error('Informe COLLECTION_ID numérico, COLLECTION_NAME e TCGDEX_SET_ID.');
   }
   if (EXPECTED_COUNT !== null && (!Number.isSafeInteger(EXPECTED_COUNT) || EXPECTED_COUNT <= 0)) {
