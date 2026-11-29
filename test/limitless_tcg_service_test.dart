@@ -2,6 +2,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pokemon_tcg_app/services/limitless_tcg_service.dart';
 
 void main() {
+  group('LimitlessTcgService date parsing', () {
+    test('accepts Limitless dates with two-digit years', () {
+      expect(
+        LimitlessTcgService.parseTournamentDate('31 Oct 26'),
+        DateTime(2026, 10, 31),
+      );
+      expect(
+        LimitlessTcgService.parseTournamentDate('Oct 31, 26'),
+        DateTime(2026, 10, 31),
+      );
+      expect(
+        LimitlessTcgService.parseTournamentDate('31/10/2026'),
+        DateTime(2026, 10, 31),
+      );
+    });
+  });
+
   group('LimitlessTcgService HTML parsing', () {
     test('extracts tournament metadata from the main database table', () {
       const html = '''
