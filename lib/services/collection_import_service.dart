@@ -20,9 +20,12 @@ class ImportedCollection {
 class CollectionImportService {
   static const imageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
 
+  /// Imports one collection into the existing TCG Físico root.
+  /// It never replaces an existing folder or card index entry.
   static Future<ImportedCollection> importDirectory({
     required Directory source,
     required Directory destinationRoot,
+    required File sharedIndex,
   }) async {
     if (!await source.exists()) {
       throw const FormatException('A pasta selecionada não existe.');
@@ -31,7 +34,7 @@ class CollectionImportService {
     final metadataFile = await _findMetadata(source);
     if (metadataFile == null) {
       throw const FormatException(
-        'Catálogo não encontrado. A pasta precisa conter collection.json ou dados_cartas.json.',
+        'Catálogo não encontrado. A pasta precisa conter collection.json ou dados_cartas.json com uma lista "cards".',
       );
     }
 
@@ -40,70 +43,91 @@ class CollectionImportService {
       throw const FormatException('O catálogo precisa conter uma lista "cards".');
     }
 
-    final rawCards = decoded['cards'] as List;
-    final cards = rawCards.whereType<Map>().toList();
+    final cards = (decoded['cards'] as List)
+        .whereType<Map>()
+        .map((card) => Map<String, dynamic>.from(card))
+        .toList();
     if (cards.isEmpty) {
       throw const FormatException('O catálogo não contém cartas válidas.');
     }
 
     final firstCard = cards.first;
-    final id = (decoded['collectionId'] ??
-            decoded['id'] ??
-            firstCard['collectionId'] ??
-            '')
-        .toString()
-        .trim();
-    final name = (decoded['collectionName'] ??
-            decoded['name'] ??
-            firstCard['collectionName'] ??
-            _folderName(source))
-        .toString()
-        .trim();
-
+    final id = (decoded['collectionId'] ?? decoded['id'] ?? firstCard['collectionId'] ?? '')
+        .toString().trim();
+    final name = (decoded['collectionName'] ?? decoded['name'] ??
+            firstCard['collectionName'] ?? _folderName(source))
+        .toString().trim();
     if (id.isEmpty || name.isEmpty) {
-      throw const FormatException(
-        'Não foi possível identificar o ID e o nome da coleção no catálogo.',
-      );
+      throw const FormatException('Não foi possível identificar o ID e o nome da coleção.');
     }
 
-    final invalidCards = cards.where((card) {
+    final normalizedCards = <Map<String, dynamic>>[];
+    for (final card in cards) {
       final cardName = (card['name'] ?? '').toString().trim();
       final number = (card['number'] ?? card['numberSort'] ?? '').toString().trim();
-      final supertype = (card['supertype'] ?? card['category'] ?? '').toString().trim();
-      return cardName.isEmpty || number.isEmpty || supertype.isEmpty;
-    }).length;
-    if (invalidCards > 0) {
-      throw FormatException(
-        'O catálogo tem $invalidCards carta(s) sem nome, numeração ou categoria/tipo. Corrija o catálogo antes de importar.',
-      );
+      final category = (card['supertype'] ?? card['category'] ?? '').toString().trim();
+      if (cardName.isEmpty || number.isEmpty || category.isEmpty) {
+        throw FormatException(
+          'A carta "${cardName.isEmpty ? 'sem nome' : cardName}" está sem nome, numeração ou categoria. Nenhum arquivo foi copiado.',
+        );
+      }
+      card['collectionId'] ??= id;
+      card['collectionName'] ??= name;
+      normalizedCards.add(card);
     }
 
-    var imageCount = 0;
-    await for (final entity in source.list(recursive: true, followLinks: false)) {
-      if (entity is File && _isImage(entity.path)) imageCount++;
-    }
+    final imageCount = await _countImages(source);
     if (imageCount == 0) {
-      throw const FormatException('Nenhuma imagem de carta foi encontrada na pasta.');
+      throw const FormatException('Nenhuma imagem foi encontrada na pasta selecionada.');
+    }
+
+    // Validate that every indexed card image is actually present.
+    final imageNames = <String>{};
+    await for (final entity in source.list(recursive: true, followLinks: false)) {
+      if (entity is File && _isImage(entity.path)) {
+        imageNames.add(_normalizeFileName(entity.uri.pathSegments.last));
+      }
+    }
+    final missing = normalizedCards.where((card) {
+      final raw = (card['file'] ?? '').toString().replaceAll('\\\\', '/').split('/').last;
+      final files = card['files'];
+      final candidates = <String>[
+        if (raw.isNotEmpty) raw,
+        if (files is List) ...files.map((e) => e.toString().replaceAll('\\\\', '/').split('/').last),
+        if ((card['slug'] ?? '').toString().isNotEmpty) (card['slug']).toString(),
+      ];
+      return candidates.isNotEmpty &&
+          !candidates.any((candidate) => imageNames.contains(_normalizeFileName(candidate)) ||
+              imageNames.any((image) => image.startsWith(_normalizeFileName(candidate) + '.')));
+    }).length;
+    if (missing > 0) {
+      throw FormatException('$missing carta(s) do catálogo não têm imagem correspondente. Nenhum arquivo foi copiado.');
     }
 
     await destinationRoot.create(recursive: true);
     final safeName = name
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
-        .replaceAll(RegExp(r'\\s+'), '_')
+        .replaceAll(RegExp(r'\s+'), '_')
         .trim();
     final target = Directory('${destinationRoot.path}/${id}_${safeName}');
     if (await target.exists()) {
-      throw FormatException(
-        'A coleção "$name" (ID $id) já existe em ${target.path}. Nada foi substituído.',
-      );
+      throw FormatException('A coleção "$name" (ID $id) já existe. Nada foi substituído.');
     }
 
     await _copyDirectory(source, target);
+    try {
+      await _mergeSharedIndex(sharedIndex, normalizedCards);
+    } catch (_) {
+      // Roll back the copied folder if the app-wide index could not be updated.
+      await target.delete(recursive: true);
+      rethrow;
+    }
+
     return ImportedCollection(
       id: id,
       name: name,
       directory: target,
-      cardCount: cards.length,
+      cardCount: normalizedCards.length,
       imageCount: imageCount,
     );
   }
@@ -116,9 +140,55 @@ class CollectionImportService {
     return null;
   }
 
+  static Future<void> _mergeSharedIndex(
+    File sharedIndex,
+    List<Map<String, dynamic>> newCards,
+  ) async {
+    final existing = <Map<String, dynamic>>[];
+    if (await sharedIndex.exists()) {
+      final decoded = jsonDecode(await sharedIndex.readAsString());
+      if (decoded is Map && decoded['cards'] is List) {
+        for (final item in decoded['cards']) {
+          if (item is Map) existing.add(Map<String, dynamic>.from(item));
+        }
+      }
+    }
+    final keys = existing.map(_cardKey).toSet();
+    for (final card in newCards) {
+      if (keys.add(_cardKey(card))) existing.add(card);
+    }
+    final payload = <String, dynamic>{
+      'version': 1,
+      'generatedAt': DateTime.now().toIso8601String(),
+      'cards': existing,
+    };
+    await sharedIndex.parent.create(recursive: true);
+    final temp = File('${sharedIndex.path}.tmp');
+    await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(payload), flush: true);
+    if (await sharedIndex.exists()) await sharedIndex.delete();
+    await temp.rename(sharedIndex.path);
+  }
+
+  static String _cardKey(Map<String, dynamic> card) =>
+      '${card['collectionId']}|${card['slug'] ?? card['file'] ?? card['number']}';
+
+  static Future<int> _countImages(Directory source) async {
+    var count = 0;
+    await for (final entity in source.list(recursive: true, followLinks: false)) {
+      if (entity is File && _isImage(entity.path)) count++;
+    }
+    return count;
+  }
+
   static bool _isImage(String path) {
     final lower = path.toLowerCase();
     return imageExtensions.any(lower.endsWith);
+  }
+
+  static String _normalizeFileName(String value) {
+    final lower = value.toLowerCase();
+    final dot = lower.lastIndexOf('.');
+    return dot > 0 ? lower.substring(0, dot) : lower;
   }
 
   static String _folderName(Directory directory) {
