@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:file_picker/file_picker.dart';
+import 'services/collection_import_service.dart';
 import 'screens/limitless_tournaments_screen.dart';
 
 const String raizColecoes = '/sdcard/meuapp/tcg físico';
@@ -151,6 +153,55 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
     return total;
   }
+  Future<void> importarColecaoManual() async {
+    if (carregando) return;
+    final permitido = await garantirPermissao();
+    if (!permitido || !mounted) return;
+
+    try {
+      final caminho = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: 'Selecione a pasta da nova coleção',
+      );
+      if (caminho == null || caminho.trim().isEmpty || !mounted) return;
+
+      final source = Directory(caminho);
+      final imported = await CollectionImportService.importDirectory(
+        source: source,
+        destinationRoot: Directory(raizColecoes),
+        sharedIndex: File('/sdcard/meuapp/dados_cartas.json'),
+      );
+
+      _indiceCartasCache = null;
+      _cartasPorColecao.clear();
+      _cartasBuscaGlobalCache = null;
+      await carregarColecoes();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${imported.name} importada: ${imported.cardCount} cartas e ${imported.imageCount} imagens.',
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Não foi possível importar'),
+          content: Text(e.toString().replaceFirst('FormatException: ', '')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   Future<void> carregarColecoes() async {
     setState(() { carregando = true; erroMsg = ''; });
     try {
@@ -1264,6 +1315,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
               },
               icon: Icon(escuro ? Icons.light_mode : Icons.dark_mode)),
           ),
+          IconButton(tooltip: 'Importar coleção', onPressed: importarColecaoManual, icon: const Icon(Icons.create_new_folder_outlined)),
           IconButton(tooltip: 'Atualizar', onPressed: carregarColecoes, icon: const Icon(Icons.refresh)),
         ],
       ),
