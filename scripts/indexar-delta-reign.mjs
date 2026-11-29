@@ -6,7 +6,7 @@ import { mergeCollectionRecords } from './catalog-index.mjs';
 const COLLECTION_ID = String(process.env.COLLECTION_ID ?? '').trim();
 const COLLECTION_NAME = String(process.env.COLLECTION_NAME ?? '').trim();
 const COLLECTION_SLUG = String(process.env.COLLECTION_SLUG ?? '').trim() ||
-  COLLECTION_NAME.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+  COLLECTION_NAME.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const TCGDEX_SET_ID = String(process.env.TCGDEX_SET_ID ?? '').trim();
 const TCGCOLLECTOR_URL = String(process.env.TCGCOLLECTOR_URL ??
