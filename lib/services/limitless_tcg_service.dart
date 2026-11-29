@@ -17,20 +17,17 @@ String _categoryFromName(String name) {
   return 'Outros';
 }
 
-DateTime? _limitlessTournamentDate(String raw) {
+DateTime? _parseLimitlessEventDate(String raw) {
   final value = raw.trim().replaceAll(',', '');
   final iso = DateTime.tryParse(value);
   if (iso != null) return iso;
-
   final months = <String, int>{
     'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
-    'mar': 3, 'march': 3, 'apr': 4, 'april': 4,
-    'may': 5, 'jun': 6, 'june': 6, 'jul': 7, 'july': 7,
-    'aug': 8, 'august': 8, 'sep': 9, 'sept': 9, 'september': 9,
-    'oct': 10, 'october': 10, 'nov': 11, 'november': 11,
-    'dec': 12, 'december': 12,
+    'mar': 3, 'march': 3, 'apr': 4, 'april': 4, 'may': 5,
+    'jun': 6, 'june': 6, 'jul': 7, 'july': 7, 'aug': 8, 'august': 8,
+    'sep': 9, 'sept': 9, 'september': 9, 'oct': 10, 'october': 10,
+    'nov': 11, 'november': 11, 'dec': 12, 'december': 12,
   };
-
   var match = RegExp(r'^([A-Za-z]+) (\\d{1,2}) (\\d{4}) {
   final String id;
   final String name;
@@ -379,7 +376,7 @@ class LimitlessTcgService {
     final now = DateTime.now();
     final cutoff = now.subtract(const Duration(days: 365));
     final tournaments = (await fetchTournaments()).where((tournament) {
-      final date = _limitlessTournamentDate(tournament.date);
+      final date = _parseLimitlessEventDate(tournament.date);
       return date != null && !date.isBefore(cutoff) && !date.isAfter(now);
     }).toList();
     final candidates = <LimitlessCardDeckMatch>[];
@@ -628,11 +625,8 @@ class LimitlessTcgService {
 ).firstMatch(value);
   if (match != null) {
     final month = months[match.group(1)!.toLowerCase()];
-    if (month != null) {
-      return DateTime(int.parse(match.group(3)!), month, int.parse(match.group(2)!));
-    }
+    if (month != null) return DateTime(int.parse(match.group(3)!), month, int.parse(match.group(2)!));
   }
-
   match = RegExp(r'^(\\d{1,2}) ([A-Za-z]+) (\\d{4}) {
   final String id;
   final String name;
@@ -1225,11 +1219,8 @@ class LimitlessTcgService {
 ).firstMatch(value);
   if (match != null) {
     final month = months[match.group(2)!.toLowerCase()];
-    if (month != null) {
-      return DateTime(int.parse(match.group(3)!), month, int.parse(match.group(1)!));
-    }
+    if (month != null) return DateTime(int.parse(match.group(3)!), month, int.parse(match.group(1)!));
   }
-
   match = RegExp(r'^(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4}) {
   final String id;
   final String name;
@@ -1820,9 +1811,7 @@ class LimitlessTcgService {
   void dispose() => _client.close();
 }
 ).firstMatch(value);
-  if (match != null) {
-    return DateTime(int.parse(match.group(3)!), int.parse(match.group(2)!), int.parse(match.group(1)!));
-  }
+  if (match != null) return DateTime(int.parse(match.group(3)!), int.parse(match.group(2)!), int.parse(match.group(1)!));
   return null;
 }
 
