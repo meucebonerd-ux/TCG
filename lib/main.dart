@@ -270,6 +270,38 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
   }
 
+  Future<void> _definirDataLancamento(Colecao colecao) async {
+    final folderName = colecao.pasta.path.split(Platform.pathSeparator).last;
+    final id = folderName.contains('_') ? folderName.substring(0, folderName.indexOf('_')) : folderName;
+    final catalog = File('/sdcard/meuapp/logos/catalogo.json');
+    final decoded = await catalog.exists() ? jsonDecode(await catalog.readAsString()) : <dynamic>[];
+    if (decoded is! List) throw const FormatException('Catálogo de coleções inválido.');
+    final entries = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    final current = entries.where((e) => e['id']?.toString() == id).firstOrNull;
+    final initial = DateTime.tryParse((current?['releaseDate'] ?? '').toString()) ?? DateTime.now();
+    if (!mounted) return;
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(1995),
+      lastDate: DateTime(2035),
+      helpText: 'Data de lançamento da coleção',
+    );
+    if (selected == null || !mounted) return;
+    final entry = current ?? <String, dynamic>{'id': id};
+    entry['releaseDate'] = selected.toIso8601String().substring(0, 10);
+    if (current == null) entries.add(entry);
+    final temp = File('${catalog.path}.tmp');
+    await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(entries), flush: true);
+    if (await catalog.exists()) await catalog.delete();
+    await temp.rename(catalog.path);
+    await carregarColecoes();
+    if (mounted) {
+      final atualizada = colecoes.where((e) => e.nome.split('_').first == id).firstOrNull;
+      if (atualizada != null) setState(() => colecaoSelecionada = atualizada);
+    }
+  }
+
   Future<void> carregarColecoes() async {
     setState(() { carregando = true; erroMsg = ''; });
     try {
@@ -1409,6 +1441,18 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         actions: [
           IconButton(tooltip: 'Pesquisa global', onPressed: _abrirBuscaGlobal, icon: const Icon(Icons.manage_search)),
           if (selecionada != null)
+            PopupMenuButton<String>(
+              tooltip: 'Opções da coleção',
+              onSelected: (value) {
+                if (value == 'logo') _selecionarLogoColecao(selecionada!);
+                if (value == 'date') _definirDataLancamento(selecionada!);
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(value: 'logo', child: Text(selecionada!.logo == null ? 'Adicionar logo' : 'Alterar logo')),
+                const PopupMenuItem(value: 'date', child: Text('Definir data de lançamento')),
+              ],
+            ),
+          if (selecionada != null)
             IconButton(tooltip: 'Filtrar cartas', onPressed: _abrirFiltrosColecao, icon: const Icon(Icons.filter_list)),
           ValueListenableBuilder<bool>(
             valueListenable: modoEscuroGlobal,
@@ -1506,19 +1550,6 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                       Text('${item.totalCartas} cartas',
                                           style: Theme.of(context).textTheme.bodySmall),
                                     ],
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 0,
-                                  right: 0,
-                                  child: IconButton(
-                                    tooltip: item.logo == null ? 'Adicionar logo' : 'Alterar logo',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      item.logo == null ? Icons.add_photo_alternate_outlined : Icons.edit_outlined,
-                                      size: 20,
-                                    ),
-                                    onPressed: () => _selecionarLogoColecao(item),
                                   ),
                                 ),
                               ],
