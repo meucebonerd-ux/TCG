@@ -20,6 +20,17 @@ void main() {
       if (await temp.exists()) await temp.delete(recursive: true);
     });
 
+    test('reuses an existing unaccented TCG Fisico root instead of creating a second folder', () async {
+      final appRoot = Directory('${temp.path}/meuapp');
+      final existing = Directory('${appRoot.path}/tcg fisico');
+      await existing.create(recursive: true);
+
+      final resolved = await CollectionImportService.resolveCollectionRoot(appRoot: appRoot);
+
+      expect(resolved.path, existing.path);
+      expect(await Directory('${appRoot.path}/tcg físico').exists(), isFalse);
+    });
+
     test('imports a valid collection into the existing TCG Fisico root', () async {
       final source = Directory('${temp.path}/incoming');
       final cardsDir = Directory('${source.path}/cartas');
