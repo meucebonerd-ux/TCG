@@ -235,6 +235,22 @@ class LimitlessTcgService {
         !uri.path.startsWith('/decks/list/')) {
       throw ArgumentError.value(decklistUrl, 'decklistUrl');
     }
+    final prefs = await SharedPreferences.getInstance();
+    final cacheKey = 'limitless_decklist_cards_${base64Url.encode(utf8.encode(decklistUrl)).replaceAll('=', '')}';
+    final cached = prefs.getString(cacheKey);
+    if (cached != null) {
+      try {
+        final items = (jsonDecode(cached) as List).whereType<Map>();
+        return items.map((item) => LimitlessDeckCard(
+          quantity: int.tryParse(item['quantity']?.toString() ?? '') ?? 1,
+          name: item['name']?.toString() ?? '',
+          number: item['number']?.toString() ?? '',
+          collectionId: item['collectionId']?.toString() ?? '',
+          collectionName: item['collectionName']?.toString() ?? '',
+          imageUrl: item['imageUrl']?.toString() ?? '',
+        )).toList();
+      } catch (_) {}
+    }
     final html = await _getPage(uri);
     final parsed = parseDecklist(html);
 
@@ -295,6 +311,14 @@ class LimitlessTcgService {
       resolved.length < 4 ? resolved.length : 4,
       (_) => worker(),
     ));
+    await prefs.setString(cacheKey, jsonEncode(resolved.map((card) => {
+      'quantity': card.quantity,
+      'name': card.name,
+      'number': card.number,
+      'collectionId': card.collectionId,
+      'collectionName': card.collectionName,
+      'imageUrl': card.imageUrl,
+    }).toList()));
     return resolved;
   }
 
