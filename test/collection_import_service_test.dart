@@ -162,6 +162,53 @@ void main() {
       );
     });
 
+    test('imports metadata_<name>_<id>.json and repairs scraped Pokemon categories', () async {
+      final source = Directory('${temp.path}/incoming');
+      await source.create(recursive: true);
+      await File('${source.path}/bellsprout.webp').writeAsBytes([1, 2, 3]);
+      await File('${source.path}/fight-arena.webp').writeAsBytes([4, 5, 6]);
+      await File('${source.path}/metadata_Aura_Seeker_111254.json').writeAsString(jsonEncode({
+        'generatedAt': '2026-11-29T16:49:21.614Z',
+        'set': {'id': '111254', 'name': 'Aura Seeker', 'language': 'JP'},
+        'totalCards': 2,
+        'cards': [
+          {
+            'collectionId': '111254', 'collectionName': 'Aura Seeker',
+            'name': 'Bellsprout', 'number': '001/078', 'numberSort': 1,
+            'file': 'bellsprout.webp', 'slug': 'bellsprout-aura-seeker-001-078',
+            'hp': 60, 'stage': 'Basic', 'supertype': 'Trainer',
+            'trainerSubtype': 'Stadium', 'types': ['Grass', 'Fire', 'Colorless']
+          },
+          {
+            'collectionId': '111254', 'collectionName': 'Aura Seeker',
+            'name': 'Fight Arena', 'number': '078/078', 'numberSort': 78,
+            'file': 'fight-arena.webp', 'slug': 'fight-arena-aura-seeker-078-078',
+            'stage': 'BASIC', 'supertype': 'Trainer', 'trainerSubtype': 'Stadium'
+          }
+        ]
+      }));
+
+      final result = await CollectionImportService.importDirectory(
+        source: source,
+        destinationRoot: collectionRoot,
+        sharedIndex: sharedIndex,
+      );
+
+      expect(result.id, '111254');
+      expect(result.name, 'Aura Seeker');
+      final index = jsonDecode(await sharedIndex.readAsString()) as Map;
+      final cards = index['cards'] as List;
+      final pokemon = cards.firstWhere((card) => card['name'] == 'Bellsprout');
+      final trainer = cards.firstWhere((card) => card['name'] == 'Fight Arena');
+      expect(pokemon['supertype'], 'Pokémon');
+      expect(pokemon['types'], ['Grass']);
+      expect(pokemon['trainerSubtype'], isNull);
+      expect(trainer['supertype'], 'Trainer');
+      expect(trainer['trainerSubtype'], isNull);
+      expect(trainer['needsReview'], isTrue);
+      expect(await File('${result.directory.path}/metadata_Aura_Seeker_111254.json').exists(), isTrue);
+    });
+
     test('does not overwrite an already imported collection', () async {
       final source = Directory('${temp.path}/incoming');
       await source.create();
