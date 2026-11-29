@@ -333,8 +333,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
           final item = dados[i];
           if (item is Map) {
             final id = item['id']?.toString(); final nomeArquivo = item['arquivo']?.toString();
-            if (id != null && id.isNotEmpty && nomeArquivo != null) {
-              arquivosLogo[id] = nomeArquivo; ordemCatalogo[id] = i;
+            if (id != null && id.isNotEmpty) {
+              if (nomeArquivo != null && nomeArquivo.isNotEmpty) arquivosLogo[id] = nomeArquivo;
+              ordemCatalogo[id] = i;
               final dataRaw = item['releaseDate'] ?? item['dataLancamento'];
               final dataLancamento = DateTime.tryParse(dataRaw?.toString() ?? '');
               if (dataLancamento != null) datasCatalogo[id] = dataLancamento;
