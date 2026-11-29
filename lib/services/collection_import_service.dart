@@ -37,6 +37,16 @@ class CollectionImportService {
       final value = jsonDecode(await metadataFile.readAsString());
       if (value is Map && value['cards'] is List) {
         decoded = Map<String, dynamic>.from(value);
+      } else if (value is Map && value['set'] is Map && value['cards'] is List) {
+        // Format emitted by the collection metadata crawler:
+        // { set: { id, name, language }, totalCards, cards: [...] }.
+        final set = Map<String, dynamic>.from(value['set'] as Map);
+        decoded = <String, dynamic>{
+          ...Map<String, dynamic>.from(value),
+          'collectionId': set['id'],
+          'collectionName': set['name'],
+          'language': set['language'],
+        };
       }
     }
 
@@ -92,6 +102,32 @@ class CollectionImportService {
     for (final card in cards) {
       final cardName = (card['name'] ?? '').toString().trim();
       final number = (card['number'] ?? card['numberSort'] ?? '').toString().trim();
+
+      // Some scraped metadata incorrectly labels every record as Trainer /
+      // Stadium. HP and evolutionary stage are reliable Pokemon indicators;
+      // the first type is the card's primary type, while later entries are
+      // attack-cost/other symbols and must not be used for type grouping.
+      final stage = (card['stage'] ?? '').toString().toLowerCase().trim();
+      final isPokemon = card['hp'] != null ||
+          stage.startsWith('stage') ||
+          (card['evolvesFrom'] ?? '').toString().trim().isNotEmpty;
+      if (isPokemon) {
+        card['supertype'] = 'Pokémon';
+        card['category'] = 'Pokémon';
+        final types = card['types'];
+        if (types is List && types.isNotEmpty) {
+          final primaryType = types.first.toString().trim();
+          card['types'] = primaryType.isEmpty ? <String>[] : <String>[primaryType];
+        }
+        card['trainerSubtype'] = null;
+      } else if ((card['supertype'] ?? '').toString().toLowerCase() == 'trainer' &&
+          (card['trainerSubtype'] ?? '').toString().toLowerCase() == 'stadium') {
+        // The source marks every Trainer as Stadium. Do not misclassify all
+        // Trainer cards; leave subtype unknown for the app's safe default.
+        card['trainerSubtype'] = null;
+        card['needsReview'] = true;
+      }
+
       final category = (card['supertype'] ?? card['category'] ?? '').toString().trim();
       if (cardName.isEmpty || number.isEmpty || category.isEmpty) {
         throw FormatException(
@@ -163,6 +199,15 @@ class CollectionImportService {
     for (final filename in ['collection.json', 'dados_cartas.json']) {
       final file = File('${source.path}/$filename');
       if (await file.exists()) return file;
+    }
+    // Also accept metadata_<collection>_<id>.json files without renaming.
+    await for (final entity in source.list(followLinks: false)) {
+      if (entity is File) {
+        final filename = entity.uri.pathSegments.last.toLowerCase();
+        if (filename.startsWith('metadata_') && filename.endsWith('.json')) {
+          return entity;
+        }
+      }
     }
     return null;
   }
