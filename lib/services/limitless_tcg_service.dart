@@ -327,6 +327,25 @@ class LimitlessTcgService {
     final key = 'limitless_search_names_${base64Url.encode(utf8.encode(decklistUrl)).replaceAll('=', '')}';
     final cached = prefs.getStringList(key);
     if (cached != null) return cached;
+
+    // Reuse full decklists downloaded by older app versions/search attempts.
+    // This migrates their card names into the lightweight search cache
+    // without making another network request.
+    final fullCacheKey = 'limitless_decklist_cards_${base64Url.encode(utf8.encode(decklistUrl)).replaceAll('=', '')}';
+    final fullCache = prefs.getString(fullCacheKey);
+    if (fullCache != null) {
+      try {
+        final items = (jsonDecode(fullCache) as List).whereType<Map>();
+        final names = items
+            .map((item) => item['name']?.toString() ?? '')
+            .where((name) => name.isNotEmpty)
+            .toSet()
+            .toList();
+        await prefs.setStringList(key, names);
+        return names;
+      } catch (_) {}
+    }
+
     final uri = Uri.tryParse(decklistUrl);
     if (uri == null || uri.host != 'limitlesstcg.com' || !uri.path.startsWith('/decks/list/')) {
       throw ArgumentError.value(decklistUrl, 'decklistUrl');
