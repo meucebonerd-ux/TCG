@@ -191,12 +191,16 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
           dialogTitle: 'Selecione o logo de ${imported.name} (opcional)',
         );
         if (logoPick != null && logoPick.files.single.path != null) {
-          await CollectionImportService.registerLogo(
-            logoSource: File(logoPick.files.single.path!),
-            collectionId: imported.id,
-            logosDirectory: Directory('/sdcard/meuapp/logos'),
-            logoCatalog: File('/sdcard/meuapp/logos/catalogo.json'),
-          );
+          try {
+            await CollectionImportService.registerLogo(
+              logoSource: File(logoPick.files.single.path!),
+              collectionId: imported.id,
+              logosDirectory: Directory('/sdcard/meuapp/logos'),
+              logoCatalog: File('/sdcard/meuapp/logos/catalogo.json'),
+            );
+          } catch (e) {
+            debugPrint('Coleção importada, mas não foi possível registrar o logo: $e');
+          }
         }
       }
 
