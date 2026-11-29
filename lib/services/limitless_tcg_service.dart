@@ -343,38 +343,55 @@ class LimitlessTcgService {
   }) async {
     final query = cardName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
     if (query.isEmpty) return [];
+
     final tournaments = await fetchTournaments();
     final candidates = <LimitlessCardDeckMatch>[];
     final seenUrls = <String>{};
-    for (final tournament in tournaments) {
-      try {
-        final standings = await fetchStandings(tournament.id);
-        for (final standing in standings) {
-          final url = standing.decklistUrl;
-          if (url.isEmpty || !seenUrls.add(url)) continue;
-          candidates.add(LimitlessCardDeckMatch(
-            tournament: tournament,
-            standing: standing,
-            decklistUrl: url,
-          ));
+
+    // Load tournament standings concurrently instead of waiting for each event.
+    var tournamentIndex = 0;
+    Future<void> standingsWorker() async {
+      while (true) {
+        final index = tournamentIndex++;
+        if (index >= tournaments.length) return;
+        final tournament = tournaments[index];
+        try {
+          final standings = await fetchStandings(tournament.id);
+          for (final standing in standings) {
+            final url = standing.decklistUrl;
+            if (url.isEmpty || !seenUrls.add(url)) continue;
+            candidates.add(LimitlessCardDeckMatch(
+              tournament: tournament,
+              standing: standing,
+              decklistUrl: url,
+            ));
+          }
+        } catch (error) {
+          debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
         }
-      } catch (error) {
-        debugPrint('Falha ao ler participantes do torneio ${tournament.id}: $error');
       }
     }
+
+    await Future.wait(List.generate(
+      tournaments.length < 12 ? tournaments.length : 12,
+      (_) => standingsWorker(),
+    ));
 
     final matches = <LimitlessCardDeckMatch>[];
     var next = 0;
     var completed = 0;
-    Future<void> worker() async {
+    Future<void> deckWorker() async {
       while (true) {
         final index = next++;
         if (index >= candidates.length) return;
         final candidate = candidates[index];
         try {
-          final cards = await fetchDecklist(candidate.decklistUrl);
-          if (cards.any((card) =>
-              card.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
+          // This endpoint reads only the decklist HTML and caches card names.
+          // Do not call fetchDecklist here: it resolves images by requesting
+          // every individual card page, which is unnecessary for text search.
+          final names = await _fetchCardNamesForSearch(candidate.decklistUrl);
+          if (names.any((name) =>
+              name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().contains(query))) {
             matches.add(candidate);
           }
         } catch (error) {
@@ -386,7 +403,10 @@ class LimitlessTcgService {
       }
     }
 
-    await Future.wait(List.generate(candidates.length < 10 ? candidates.length : 10, (_) => worker()));
+    await Future.wait(List.generate(
+      candidates.length < 24 ? candidates.length : 24,
+      (_) => deckWorker(),
+    ));
     return matches;
   }
 
