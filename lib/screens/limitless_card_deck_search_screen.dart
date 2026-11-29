@@ -23,7 +23,7 @@ class _LimitlessCardDeckSearchScreenState extends State<LimitlessCardDeckSearchS
     final iso = DateTime.tryParse(value.trim());
     if (iso != null) return iso;
     const months = {'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12};
-    final m = RegExp(r'(\\d{1,2})\\s+([A-Za-z]+)\\s+(\\d{2,4})').firstMatch(value);
+    final m = RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{2,4})').firstMatch(value);
     if (m == null) return DateTime(1900);
     final month = months[m.group(2)!.toLowerCase().substring(0,3)];
     var year = int.tryParse(m.group(3)!) ?? 1900;
