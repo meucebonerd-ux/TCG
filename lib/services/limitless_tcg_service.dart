@@ -322,6 +322,21 @@ class LimitlessTcgService {
     return resolved;
   }
 
+  Future<List<String>> _fetchCardNamesForSearch(String decklistUrl) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'limitless_search_names_${base64Url.encode(utf8.encode(decklistUrl)).replaceAll('=', '')}';
+    final cached = prefs.getStringList(key);
+    if (cached != null) return cached;
+    final uri = Uri.tryParse(decklistUrl);
+    if (uri == null || uri.host != 'limitlesstcg.com' || !uri.path.startsWith('/decks/list/')) {
+      throw ArgumentError.value(decklistUrl, 'decklistUrl');
+    }
+    final html = await _getPage(uri);
+    final names = parseDecklist(html).map((card) => card.name).where((name) => name.isNotEmpty).toSet().toList();
+    await prefs.setStringList(key, names);
+    return names;
+  }
+
   Future<List<LimitlessCardDeckMatch>> searchDecksByCard(
     String cardName, {
     void Function(int completed, int total)? onProgress,
@@ -371,7 +386,7 @@ class LimitlessTcgService {
       }
     }
 
-    await Future.wait(List.generate(candidates.length < 3 ? candidates.length : 3, (_) => worker()));
+    await Future.wait(List.generate(candidates.length < 10 ? candidates.length : 10, (_) => worker()));
     return matches;
   }
 
