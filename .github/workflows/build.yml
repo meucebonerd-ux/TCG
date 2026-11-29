@@ -28,8 +28,10 @@ jobs:
       - name: Instalar dependências do indexador
         run: npm install --no-save cheerio@1.0.0-rc.12 ghostfetch@0.1.2
 
-      - name: Validar sintaxe do indexador
-        run: node --check scripts/indexar-delta-reign.mjs
+      - name: Validar sintaxe e testes do indexador
+        run: |
+          node --check scripts/indexar-delta-reign.mjs
+          node --test scripts/catalog-index.test.mjs
 
       - name: Atualizar branch antes de reconstruir o índice
         if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Reindexa Delta Reign')
