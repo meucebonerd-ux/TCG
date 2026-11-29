@@ -174,18 +174,30 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       // Logo selection is optional. If the folder already contains a recognized
       // logo, the normal collection scan will find it; otherwise the user may
       // associate an image and have it registered automatically.
-      final logoPick = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        allowMultiple: false,
-        dialogTitle: 'Selecione o logo de ${imported.name} (opcional)',
-      );
-      if (logoPick != null && logoPick.files.single.path != null) {
-        await CollectionImportService.registerLogo(
-          logoSource: File(logoPick.files.single.path!),
-          collectionId: imported.id,
-          logosDirectory: Directory('/sdcard/meuapp/logos'),
-          logoCatalog: File('/sdcard/meuapp/logos/catalogo.json'),
+      var logoEncontradoNaPasta = false;
+      await for (final entity in imported.directory.list(recursive: true, followLinks: false)) {
+        if (entity is! File) continue;
+        final filename = entity.uri.pathSegments.last.toLowerCase();
+        if (extensoesImagem.any(filename.endsWith) &&
+            (filename.contains('logo') || filename.contains('symbol'))) {
+          logoEncontradoNaPasta = true;
+          break;
+        }
+      }
+      if (!logoEncontradoNaPasta) {
+        final logoPick = await FilePicker.platform.pickFiles(
+          type: FileType.image,
+          allowMultiple: false,
+          dialogTitle: 'Selecione o logo de ${imported.name} (opcional)',
         );
+        if (logoPick != null && logoPick.files.single.path != null) {
+          await CollectionImportService.registerLogo(
+            logoSource: File(logoPick.files.single.path!),
+            collectionId: imported.id,
+            logosDirectory: Directory('/sdcard/meuapp/logos'),
+            logoCatalog: File('/sdcard/meuapp/logos/catalogo.json'),
+          );
+        }
       }
 
       _indiceCartasCache = null;
