@@ -17,6 +17,31 @@ String _categoryFromName(String name) {
   return 'Outros';
 }
 
+DateTime? _parseLimitlessTournamentDate(String raw) {
+  final value = raw.trim().replaceAll(',', '');
+  final parsed = DateTime.tryParse(value);
+  if (parsed != null) return parsed;
+  final months = <String, int>{
+    'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
+    'mar': 3, 'march': 3, 'apr': 4, 'april': 4, 'may': 5,
+    'jun': 6, 'june': 6, 'jul': 7, 'july': 7, 'aug': 8, 'august': 8,
+    'sep': 9, 'sept': 9, 'september': 9, 'oct': 10, 'october': 10,
+    'nov': 11, 'november': 11, 'dec': 12, 'december': 12,
+  };
+  final parts = value.split(' ');
+  if (parts.length == 3) {
+    final firstMonth = months[parts[0].toLowerCase()];
+    final secondMonth = months[parts[1].toLowerCase()];
+    final day = int.tryParse(parts[0]) ?? int.tryParse(parts[1]);
+    final year = int.tryParse(parts[2]);
+    final month = firstMonth ?? secondMonth;
+    if (month != null && day != null && year != null) {
+      return DateTime(year, month, day);
+    }
+  }
+  return null;
+}
+
 @immutable
 class LimitlessTournament {
   final String id;
@@ -363,7 +388,12 @@ class LimitlessTcgService {
     final query = cardName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
     if (query.isEmpty) return [];
 
-    final tournaments = await fetchTournaments();
+    final now = DateTime.now();
+    final cutoff = now.subtract(const Duration(days: 365));
+    final tournaments = (await fetchTournaments()).where((tournament) {
+      final date = _parseLimitlessTournamentDate(tournament.date);
+      return date != null && !date.isBefore(cutoff) && !date.isAfter(now);
+    }).toList();
     final candidates = <LimitlessCardDeckMatch>[];
     final seenUrls = <String>{};
 
