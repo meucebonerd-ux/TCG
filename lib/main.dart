@@ -249,7 +249,19 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       for (final pasta in pastas) {
         final id = idDaPasta(pasta);
         final logoNome = arquivosLogo[id];
-        final logo = logoNome == null ? null : File(pastaLogos.path + '/' + logoNome);
+        File? logo = logoNome == null ? null : File(pastaLogos.path + '/' + logoNome);
+        if (logo == null || !await logo.exists()) {
+          for (final nomeLogo in const [
+            'logo.png', 'logo.webp', 'logo.jpg',
+            'collection_logo.png', 'set-logo.png', 'symbol.png', 'set.png',
+          ]) {
+            final candidata = File('${pasta.path}/$nomeLogo');
+            if (await candidata.exists()) {
+              logo = candidata;
+              break;
+            }
+          }
+        }
         var totalIndice = quantidades[id] ?? 0;
         // Quando o JSON não tem os metadados de uma coleção, conta as imagens locais.
         if (totalIndice == 0) totalIndice = await _contarImagensDaColecao(pasta);
