@@ -209,6 +209,32 @@ void main() {
       expect(await File('${result.directory.path}/metadata_Aura_Seeker_111254.json').exists(), isTrue);
     });
 
+    test('registers a selected collection logo without removing existing entries', () async {
+      final logoSource = File('${temp.path}/aura-seeker-logo.webp');
+      await logoSource.writeAsBytes([1, 2, 3]);
+      final logos = Directory('${temp.path}/meuapp/logos');
+      final catalog = File('${logos.path}/catalogo.json');
+      await logos.create(recursive: true);
+      await catalog.writeAsString(jsonEncode([
+        {'id': 'old', 'arquivo': 'old.png', 'ano': 2025}
+      ]));
+
+      final registered = await CollectionImportService.registerLogo(
+        logoSource: logoSource,
+        collectionId: '111254',
+        logosDirectory: logos,
+        logoCatalog: catalog,
+      );
+
+      expect(await registered.exists(), isTrue);
+      expect(registered.uri.pathSegments.last, '111254_logo.webp');
+      final entries = jsonDecode(await catalog.readAsString()) as List;
+      expect(entries.length, 2);
+      expect(entries.first['ano'], 2025);
+      expect(entries.last['id'], '111254');
+      expect(entries.last['arquivo'], '111254_logo.webp');
+    });
+
     test('does not overwrite an already imported collection', () async {
       final source = Directory('${temp.path}/incoming');
       await source.create();
