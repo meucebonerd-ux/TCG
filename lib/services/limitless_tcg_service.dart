@@ -21,13 +21,53 @@ DateTime? _parseLimitlessTournamentDate(String raw) {
   final value = raw.trim();
   if (value.isEmpty) return null;
 
-  // ISO and other formats understood natively by Dart.
   final direct = DateTime.tryParse(value);
   if (direct != null) return direct;
 
-  // Numeric dates used by some Limitless event pages: DD/MM/YYYY,
-  // DD.MM.YYYY or DD-MM-YYYY.
-  final numeric = RegExp(r'^(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})
+  final numeric = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$')
+      .firstMatch(value);
+  if (numeric != null) {
+    final day = int.parse(numeric.group(1)!);
+    final month = int.parse(numeric.group(2)!);
+    final year = int.parse(numeric.group(3)!);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return DateTime(year, month, day);
+    }
+  }
+
+  final months = <String, int>{
+    'jan': 1, 'january': 1, 'feb': 2, 'february': 2,
+    'mar': 3, 'march': 3, 'apr': 4, 'april': 4, 'may': 5,
+    'jun': 6, 'june': 6, 'jul': 7, 'july': 7, 'aug': 8, 'august': 8,
+    'sep': 9, 'sept': 9, 'september': 9, 'oct': 10, 'october': 10,
+    'nov': 11, 'november': 11, 'dec': 12, 'december': 12,
+  };
+  final normalized = value.replaceAll(',', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  final monthFirst = RegExp(
+    r'([A-Za-z]+)\s+(\d{1,2})(?:\s*[-–—]\s*(?:[A-Za-z]+\s*)?\d{1,2})?\s+(\d{4})',
+  ).firstMatch(normalized);
+  if (monthFirst != null) {
+    final month = months[monthFirst.group(1)!.toLowerCase()];
+    final day = int.tryParse(monthFirst.group(2)!);
+    final year = int.tryParse(monthFirst.group(3)!);
+    if (month != null && day != null && year != null) {
+      return DateTime(year, month, day);
+    }
+  }
+
+  final dayFirst = RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})')
+      .firstMatch(normalized);
+  if (dayFirst != null) {
+    final day = int.tryParse(dayFirst.group(1)!);
+    final month = months[dayFirst.group(2)!.toLowerCase()];
+    final year = int.tryParse(dayFirst.group(3)!);
+    if (month != null && day != null && year != null) {
+      return DateTime(year, month, day);
+    }
+  }
+  return null;
+}
 
 @immutable
 class LimitlessTournament {
