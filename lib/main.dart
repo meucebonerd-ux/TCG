@@ -1364,12 +1364,12 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                 ]),
                               ),
                               Expanded(child: GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
+                          padding: const EdgeInsets.fromLTRB(1, 1, 1, 96),
                           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 3,
                             childAspectRatio: 0.70,
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 1,
+                            mainAxisSpacing: 1,
                           ),
                           itemCount: cartasExibidas.length,
                           itemBuilder: (context, index) {
@@ -1411,12 +1411,12 @@ class CartasScreen extends StatelessWidget {
       body: colecao.cartas.isEmpty
           ? const Center(child: Text('Nenhuma imagem encontrada nesta coleção.'))
           : GridView.builder(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(1),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
                 childAspectRatio: 0.70,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
+                crossAxisSpacing: 1,
+                mainAxisSpacing: 1,
               ),
               itemCount: colecao.cartas.length,
               itemBuilder: (context, index) {
@@ -1574,12 +1574,12 @@ class _BuscaGlobalResultadosScreenState
           ),
           Expanded(
             child: GridView.builder(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
+              padding: const EdgeInsets.all(1),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
                 childAspectRatio: 0.70,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
+                crossAxisSpacing: 1,
+                mainAxisSpacing: 1,
               ),
               itemCount: cartasOrdenadas.length,
               itemBuilder: (context, index) {
