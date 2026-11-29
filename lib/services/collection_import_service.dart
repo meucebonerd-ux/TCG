@@ -120,12 +120,20 @@ class CollectionImportService {
           card['types'] = primaryType.isEmpty ? <String>[] : <String>[primaryType];
         }
         card['trainerSubtype'] = null;
-      } else if ((card['supertype'] ?? '').toString().toLowerCase() == 'trainer' &&
-          (card['trainerSubtype'] ?? '').toString().toLowerCase() == 'stadium') {
-        // The source marks every Trainer as Stadium. Do not misclassify all
-        // Trainer cards; leave subtype unknown for the app's safe default.
-        card['trainerSubtype'] = null;
-        card['needsReview'] = true;
+      } else if ((card['supertype'] ?? '').toString().toLowerCase() == 'trainer') {
+        // The source marks every Trainer as Stadium. Recover the subtype from
+        // the card's own rules text when it explicitly identifies the category.
+        final rules = (card['rulesText'] ?? '').toString().toLowerCase();
+        if (rules.contains('supporter card during your turn')) {
+          card['trainerSubtype'] = 'Supporter';
+        } else if (rules.contains('stadium card during your turn')) {
+          card['trainerSubtype'] = 'Stadium';
+        } else if (rules.contains('pokemon tool') || rules.contains('pokémon tool')) {
+          card['trainerSubtype'] = 'Pokémon Tool';
+        } else {
+          card['trainerSubtype'] = null;
+          card['needsReview'] = true;
+        }
       }
 
       final category = (card['supertype'] ?? card['category'] ?? '').toString().trim();
