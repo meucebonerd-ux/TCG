@@ -231,21 +231,9 @@ class CollectionImportService {
   static Future<void> _copyDirectory(Directory source, Directory target) async {
     await target.create(recursive: true);
     await for (final entity in source.list(recursive: false, followLinks: false)) {
-      // Directory URIs commonly end with an empty path segment.
-      // Use the filesystem path so nested folder names are preserved.
-      final normalizedPath = entity.path.replaceAll(RegExp(r'[/\\\\]+
-      final newPath = '${target.path}/$name';
-      if (entity is Directory) {
-        await _copyDirectory(entity, Directory(newPath));
-      } else if (entity is File) {
-        await File(newPath).parent.create(recursive: true);
-        await entity.copy(newPath);
-      }
-    }
-  }
-}
-), '');
-      final name = normalizedPath.split(Platform.pathSeparator).last;
+      final name = entity.uri.pathSegments
+          .where((segment) => segment.isNotEmpty)
+          .last;
       final newPath = '${target.path}/$name';
       if (entity is Directory) {
         await _copyDirectory(entity, Directory(newPath));
