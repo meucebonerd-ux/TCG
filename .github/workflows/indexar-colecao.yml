@@ -8,11 +8,15 @@ on:
         required: true
         type: string
       collection_name:
-        description: "Nome da coleção"
+        description: "Nome oficial da coleção"
+        required: true
+        type: string
+      tcgdex_set_id:
+        description: "ID da coleção na API TCGdex (ex.: me06)"
         required: true
         type: string
       collection_slug:
-        description: "Slug da URL (opcional; gerado a partir do nome se vazio)"
+        description: "Slug da URL do TCG Collector (opcional; gerado pelo nome se vazio)"
         required: false
         type: string
       expected_count:
@@ -31,16 +35,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Instalar dependência do parser HTML
-        run: npm install --no-save cheerio
-      - name: Indexar coleção usando TCG Collector
+      - name: Instalar dependências do indexador
+        run: npm install --no-save cheerio@1.0.0-rc.12 ghostfetch@0.1.2
+      - name: Validar sintaxe e testes do merge
+        run: |
+          node --check scripts/indexar-delta-reign.mjs
+          node --test scripts/catalog-index.test.mjs
+      - name: Indexar e validar coleção
         env:
           COLLECTION_ID: ${{ inputs.collection_id }}
           COLLECTION_NAME: ${{ inputs.collection_name }}
+          TCGDEX_SET_ID: ${{ inputs.tcgdex_set_id }}
           COLLECTION_SLUG: ${{ inputs.collection_slug }}
           EXPECTED_COUNT: ${{ inputs.expected_count }}
         run: node scripts/indexar-delta-reign.mjs
       - name: Salvar índice atualizado
+        env:
+          COLLECTION_NAME: ${{ inputs.collection_name }}
         run: |
           if git diff --quiet -- assets/data/dados_cartas.json; then
             echo "Nenhuma alteração no índice."
@@ -49,5 +60,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/data/dados_cartas.json
-          git commit -m "Atualiza índice da coleção ${{ inputs.collection_name }}"
+          git commit -m "Atualiza índice da coleção ${COLLECTION_NAME}"
           git push
