@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/limitless_tcg_service.dart';
 import 'limitless_decklist_screen.dart';
+import 'limitless_card_deck_search_screen.dart';
 import 'user_decks_screen.dart';
 
 class LimitlessTournamentsScreen extends StatefulWidget {
@@ -133,6 +134,13 @@ class _LimitlessTournamentsScreenState
       appBar: AppBar(
         title: const Text('Torneios presenciais'),
         actions: [
+          IconButton(
+            tooltip: 'Buscar carta nos decks',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const LimitlessCardDeckSearchScreen(),
+            )),
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: 'Decks do usuário',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UserDecksScreen())),
