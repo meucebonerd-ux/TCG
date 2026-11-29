@@ -35,9 +35,7 @@ class CollectionImportService {
     Map<String, dynamic>? decoded;
     if (metadataFile != null) {
       final value = jsonDecode(await metadataFile.readAsString());
-      if (value is Map && value['cards'] is List) {
-        decoded = Map<String, dynamic>.from(value);
-      } else if (value is Map && value['set'] is Map && value['cards'] is List) {
+      if (value is Map && value['set'] is Map && value['cards'] is List) {
         // Format emitted by the collection metadata crawler:
         // { set: { id, name, language }, totalCards, cards: [...] }.
         final set = Map<String, dynamic>.from(value['set'] as Map);
@@ -47,6 +45,8 @@ class CollectionImportService {
           'collectionName': set['name'],
           'language': set['language'],
         };
+      } else if (value is Map && value['cards'] is List) {
+        decoded = Map<String, dynamic>.from(value);
       }
     }
 
