@@ -209,10 +209,24 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       _cartasBuscaGlobalCache = null;
       await carregarColecoes();
       if (!mounted) return;
+      // A release date is required for a new collection to be inserted at
+      // the correct chronological position; an unknown date must not be
+      // silently treated as the newest or oldest release.
+      Colecao? colecaoImportada;
+      for (final item in colecoes) {
+        if (item.pasta.absolute.path == imported.directory.absolute.path) {
+          colecaoImportada = item;
+          break;
+        }
+      }
+      if (colecaoImportada != null) {
+        await _definirDataLancamento(colecaoImportada);
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${imported.name} importada: ${imported.cardCount} cartas e ${imported.imageCount} imagens.',
+            '${imported.name} registrada: ${imported.cardCount} cartas e ${imported.imageCount} imagens.',
           ),
           duration: const Duration(seconds: 4),
         ),
