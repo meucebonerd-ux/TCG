@@ -210,6 +210,33 @@ void main() {
       expect(await File('${result.directory.path}/metadata_Aura_Seeker_111254.json').exists(), isTrue);
     });
 
+    test('imports a selected folder in TCG Fisico in place without creating a duplicate', () async {
+      final source = Directory('${collectionRoot.path}/Aura_Seeker');
+      await source.create(recursive: true);
+      await File('${source.path}/bellsprout.webp').writeAsBytes([1, 2, 3]);
+      await File('${source.path}/metadata_Aura_Seeker_111254.json').writeAsString(jsonEncode({
+        'set': {'id': '111254', 'name': 'Aura Seeker', 'language': 'JP'},
+        'cards': [
+          {
+            'name': 'Bellsprout', 'number': '001/078',
+            'file': 'bellsprout.webp', 'slug': 'bellsprout-aura-seeker-001-078',
+            'hp': 60, 'stage': 'Basic', 'supertype': 'Trainer', 'types': ['Grass']
+          }
+        ]
+      }));
+
+      final result = await CollectionImportService.importDirectory(
+        source: source,
+        destinationRoot: collectionRoot,
+        sharedIndex: sharedIndex,
+      );
+
+      expect(result.directory.absolute.path, source.absolute.path);
+      expect(await Directory('${collectionRoot.path}/111254_Aura_Seeker').exists(), isFalse);
+      expect(await File('${source.path}/bellsprout.webp').exists(), isTrue);
+      expect((jsonDecode(await sharedIndex.readAsString()) as Map)['cards'], hasLength(1));
+    });
+
     test('synchronizes metadata from a folder already placed in TCG Fisico', () async {
       final source = Directory('${collectionRoot.path}/111254_Aura_Seeker');
       await source.create(recursive: true);
