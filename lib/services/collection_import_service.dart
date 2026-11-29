@@ -195,6 +195,55 @@ class CollectionImportService {
     );
   }
 
+  /// Copies a user-selected set logo into /sdcard/meuapp/logos and
+  /// registers it in the catalog consumed by the home screen.
+  static Future<File> registerLogo({
+    required File logoSource,
+    required String collectionId,
+    required Directory logosDirectory,
+    required File logoCatalog,
+  }) async {
+    if (!await logoSource.exists() || !_isImage(logoSource.path)) {
+      throw const FormatException('O arquivo selecionado não é uma imagem válida.');
+    }
+    await logosDirectory.create(recursive: true);
+    final extension = logoSource.path.substring(logoSource.path.lastIndexOf('.')).toLowerCase();
+    final filename = '${collectionId}_logo$extension';
+    final destination = File('${logosDirectory.path}/$filename');
+    await logoSource.copy(destination.path);
+
+    final entries = <Map<String, dynamic>>[];
+    if (await logoCatalog.exists()) {
+      final decoded = jsonDecode(await logoCatalog.readAsString());
+      if (decoded is! List) {
+        throw const FormatException('O catálogo de logos existe, mas possui formato inválido.');
+      }
+      for (final entry in decoded) {
+        if (entry is! Map) {
+          throw const FormatException('O catálogo de logos contém uma entrada inválida.');
+        }
+        final item = Map<String, dynamic>.from(entry);
+        if (item['id']?.toString() == collectionId) {
+          item['arquivo'] = filename;
+        }
+        entries.add(item);
+      }
+    }
+    if (!entries.any((entry) => entry['id']?.toString() == collectionId)) {
+      entries.add({'id': collectionId, 'arquivo': filename});
+    }
+
+    final temp = File('${logoCatalog.path}.tmp');
+    try {
+      await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(entries), flush: true);
+      await temp.rename(logoCatalog.path);
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
+    return destination;
+  }
+
   static Future<File?> _findMetadata(Directory source) async {
     for (final filename in ['collection.json', 'dados_cartas.json']) {
       final file = File('${source.path}/$filename');
