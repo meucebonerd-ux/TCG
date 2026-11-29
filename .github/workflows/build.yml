@@ -4,7 +4,7 @@ on:
   push:
     branches: ["main", "fix/legacy-order-global-search", "feature/limitless-integration", "feature/collection-auto-import"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "feature/limitless-integration"]
   workflow_dispatch:
 
 permissions:
