@@ -241,10 +241,26 @@ class LimitlessTcgService {
           );
           final cardHtml = await _getPage(cardUri);
           final document = html_parser.parse(cardHtml);
+          // O Limitless usa mais de um provedor para imagens:
+          // cartas recentes no CDN próprio e impressões antigas
+          // (ex.: Supreme Victors) em images.pokemontcg.io.
           final imageAnchor = document.querySelector(
-            'a[href*="limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/"]',
+                'a[href*="limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/"]',
+              ) ??
+              document.querySelector('a[href*="images.pokemontcg.io/"]') ??
+              document.querySelector(
+                'a[href$=".png"], a[href$=".jpg"], a[href$=".webp"]',
+              );
+          final imageElement = document.querySelector(
+            'img[data-src*="limitlesstcg.nyc3.cdn.digitaloceanspaces.com"], '
+            'img[src*="limitlesstcg.nyc3.cdn.digitaloceanspaces.com"], '
+            'img[data-src*="images.pokemontcg.io/"], '
+            'img[src*="images.pokemontcg.io/"]',
           );
-          final imageHref = imageAnchor?.attributes['href'] ?? '';
+          final imageHref = imageAnchor?.attributes['href'] ??
+              imageElement?.attributes['data-src'] ??
+              imageElement?.attributes['src'] ??
+              '';
           final imageUrl = imageHref.isEmpty
               ? card.imageUrl
               : Uri.parse(_baseUrl).resolve(imageHref).toString();
