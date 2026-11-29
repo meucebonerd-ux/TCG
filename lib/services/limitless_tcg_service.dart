@@ -21,15 +21,17 @@ DateTime? _parseLimitlessTournamentDate(String raw) {
   final value = raw.trim();
   if (value.isEmpty) return null;
 
+  int normalizeYear(int year) => year < 100 ? (year >= 80 ? 1900 + year : 2000 + year) : year;
+
   final direct = DateTime.tryParse(value);
   if (direct != null) return direct;
 
-  final numeric = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$')
+  final numeric = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$')
       .firstMatch(value);
   if (numeric != null) {
     final day = int.parse(numeric.group(1)!);
     final month = int.parse(numeric.group(2)!);
-    final year = int.parse(numeric.group(3)!);
+    final year = normalizeYear(int.parse(numeric.group(3)!));
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
       return DateTime(year, month, day);
     }
@@ -45,25 +47,25 @@ DateTime? _parseLimitlessTournamentDate(String raw) {
   final normalized = value.replaceAll(',', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   final monthFirst = RegExp(
-    r'([A-Za-z]+)\s+(\d{1,2})(?:\s*[-–—]\s*(?:[A-Za-z]+\s*)?\d{1,2})?\s+(\d{4})',
+    r'([A-Za-z]+)\s+(\d{1,2})(?:\s*[-–—]\s*(?:[A-Za-z]+\s*)?\d{1,2})?\s+(\d{2,4})',
   ).firstMatch(normalized);
   if (monthFirst != null) {
     final month = months[monthFirst.group(1)!.toLowerCase()];
     final day = int.tryParse(monthFirst.group(2)!);
     final year = int.tryParse(monthFirst.group(3)!);
     if (month != null && day != null && year != null) {
-      return DateTime(year, month, day);
+      return DateTime(normalizeYear(year), month, day);
     }
   }
 
-  final dayFirst = RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})')
+  final dayFirst = RegExp(r'(\d{1,2})\s+([A-Za-z]+)\s+(\d{2,4})')
       .firstMatch(normalized);
   if (dayFirst != null) {
     final day = int.tryParse(dayFirst.group(1)!);
     final month = months[dayFirst.group(2)!.toLowerCase()];
     final year = int.tryParse(dayFirst.group(3)!);
     if (month != null && day != null && year != null) {
-      return DateTime(year, month, day);
+      return DateTime(normalizeYear(year), month, day);
     }
   }
   return null;
@@ -217,6 +219,10 @@ class LimitlessTcgService {
     }
     return utf8.decode(response.bodyBytes, allowMalformed: true);
   }
+
+  @visibleForTesting
+  static DateTime? parseTournamentDate(String raw) =>
+      _parseLimitlessTournamentDate(raw);
 
   Future<List<LimitlessTournament>> fetchTournaments({bool forceRefresh = false}) async {
     final prefs = await SharedPreferences.getInstance();
