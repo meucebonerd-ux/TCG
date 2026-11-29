@@ -348,6 +348,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       if (remoteCards.length != (decoded['cards'] as List).length) {
         throw const FormatException('O catálogo remoto contém registros inválidos.');
       }
+      final remoteKeys = <String>{};
       for (final card in remoteCards) {
         final id = (card['collectionId'] ?? '').toString().trim();
         final name = (card['name'] ?? '').toString().trim();
@@ -357,6 +358,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (id.isEmpty || name.isEmpty || number.isEmpty ||
             imageKey.isEmpty || category.isEmpty) {
           throw const FormatException('O catálogo remoto contém cartas sem campos obrigatórios.');
+        }
+        if (!remoteKeys.add('$id|$imageKey')) {
+          throw const FormatException('O catálogo remoto contém cartas duplicadas.');
         }
       }
 
