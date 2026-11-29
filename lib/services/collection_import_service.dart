@@ -269,7 +269,9 @@ class CollectionImportService {
       card['collectionName'] ??= name;
       normalized.add(card);
     }
-    if (normalized.isNotEmpty) await _mergeSharedIndex(sharedIndex, normalized);
+    if (normalized.isNotEmpty) {
+      await _mergeSharedIndex(sharedIndex, normalized, replaceExisting: true);
+    }
   }
 
   /// Copies a user-selected set logo into /sdcard/meuapp/logos and
@@ -340,8 +342,9 @@ class CollectionImportService {
 
   static Future<void> _mergeSharedIndex(
     File sharedIndex,
-    List<Map<String, dynamic>> newCards,
-  ) async {
+    List<Map<String, dynamic>> newCards, {
+    bool replaceExisting = false,
+  }) async {
     // Keep every top-level field from the existing catalog. Some app builds
     // store collection metadata, schema information and ordering alongside cards.
     final payload = <String, dynamic>{};
@@ -364,9 +367,21 @@ class CollectionImportService {
       }
     }
 
-    final keys = existing.map(_cardKey).toSet();
+    final positions = <String, int>{};
+    for (var i = 0; i < existing.length; i++) {
+      positions[_cardKey(existing[i])] = i;
+    }
     for (final card in newCards) {
-      if (keys.add(_cardKey(card))) existing.add(Map<String, dynamic>.from(card));
+      final key = _cardKey(card);
+      final position = positions[key];
+      if (position == null) {
+        positions[key] = existing.length;
+        existing.add(Map<String, dynamic>.from(card));
+      } else if (replaceExisting) {
+        // Refresh generated fields while retaining any extra app-specific
+        // fields that may already be attached to this card record.
+        existing[position] = <String, dynamic>{...existing[position], ...card};
+      }
     }
 
     payload['version'] ??= 1;
