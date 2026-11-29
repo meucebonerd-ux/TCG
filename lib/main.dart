@@ -275,6 +275,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final pastas = <Directory>[];
       await for (final item in raiz.list(followLinks: false)) { if (item is Directory) pastas.add(item); }
       pastas.sort((x, y) { final a = ordemCatalogo[idDaPasta(x)] ?? 999999; final b = ordemCatalogo[idDaPasta(y)] ?? 999999; return a != b ? a.compareTo(b) : _nomePasta(x).toLowerCase().compareTo(_nomePasta(y).toLowerCase()); });
+      _indiceCartasCache = null;
+      _cartasPorColecao.clear();
+      _cartasBuscaGlobalCache = null;
       // Importa os metadados de pastas que o usuário colocou manualmente
       // em /sdcard/meuapp/tcg físico, sem exigir nova cópia pelo botão.
       final indiceCompartilhado = File('/sdcard/meuapp/dados_cartas.json');
