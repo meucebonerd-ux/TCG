@@ -1366,8 +1366,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                               Expanded(child: GridView.builder(
                           padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
                           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            childAspectRatio: 0.68,
+                            crossAxisCount: 3,
+                            childAspectRatio: 0.70,
                             crossAxisSpacing: 8,
                             mainAxisSpacing: 8,
                           ),
@@ -1413,8 +1413,8 @@ class CartasScreen extends StatelessWidget {
           : GridView.builder(
               padding: const EdgeInsets.all(8),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 0.68,
+                crossAxisCount: 3,
+                childAspectRatio: 0.70,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8,
               ),
@@ -1576,8 +1576,8 @@ class _BuscaGlobalResultadosScreenState
             child: GridView.builder(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 0.68,
+                crossAxisCount: 3,
+                childAspectRatio: 0.70,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8,
               ),
