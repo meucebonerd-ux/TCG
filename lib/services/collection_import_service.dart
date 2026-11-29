@@ -212,6 +212,11 @@ class CollectionImportService {
     return imageExtensions.any(lower.endsWith);
   }
 
+  static String _normalizeName(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+
   static String _normalizeFileName(String value) {
     final lower = value.toLowerCase();
     final dot = lower.lastIndexOf('.');
