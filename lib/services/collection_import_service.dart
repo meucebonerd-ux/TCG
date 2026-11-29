@@ -181,11 +181,12 @@ class CollectionImportService {
         .replaceAll(RegExp(r'\s+'), '_')
         .trim();
     final target = Directory('${destinationRoot.path}/${id}_${safeName}');
-    if (await target.exists()) {
+    final sourceIsTarget = source.absolute.path == target.absolute.path;
+    if (await target.exists() && !sourceIsTarget) {
       throw FormatException('A coleção "$name" (ID $id) já existe. Nada foi substituído.');
     }
 
-    await _copyDirectory(source, target);
+    if (!sourceIsTarget) await _copyDirectory(source, target);
     try {
       await _mergeSharedIndex(sharedIndex, normalizedCards);
     } catch (_) {
@@ -201,6 +202,74 @@ class CollectionImportService {
       cardCount: normalizedCards.length,
       imageCount: imageCount,
     );
+  }
+
+  /// Reads metadata already placed inside a collection folder and merges
+  /// its cards into the shared index. This supports users who manually copy
+  /// a new collection directly into the TCG Físico root.
+  static Future<void> registerExistingDirectoryMetadata({
+    required Directory source,
+    required File sharedIndex,
+  }) async {
+    final metadataFile = await _findMetadata(source);
+    if (metadataFile == null) return;
+    final value = jsonDecode(await metadataFile.readAsString());
+    if (value is! Map || value['cards'] is! List) {
+      throw const FormatException('O arquivo de metadados da coleção possui formato inválido.');
+    }
+    final set = value['set'] is Map
+        ? Map<String, dynamic>.from(value['set'] as Map)
+        : <String, dynamic>{};
+    final rawCards = (value['cards'] as List)
+        .whereType<Map>()
+        .map((card) => Map<String, dynamic>.from(card))
+        .toList();
+    if (rawCards.isEmpty) return;
+    final id = (value['collectionId'] ?? value['id'] ?? set['id'] ??
+            rawCards.first['collectionId'] ?? '')
+        .toString().trim();
+    final name = (value['collectionName'] ?? value['name'] ?? set['name'] ??
+            rawCards.first['collectionName'] ?? _folderName(source))
+        .toString().trim();
+    if (id.isEmpty || name.isEmpty) {
+      throw const FormatException('Não foi possível identificar a coleção no metadado.');
+    }
+
+    final normalized = <Map<String, dynamic>>[];
+    for (final card in rawCards) {
+      final cardName = (card['name'] ?? '').toString().trim();
+      final number = (card['number'] ?? card['numberSort'] ?? '').toString().trim();
+      final stage = (card['stage'] ?? '').toString().toLowerCase().trim();
+      final isPokemon = card['hp'] != null || stage.startsWith('stage') ||
+          (card['evolvesFrom'] ?? '').toString().trim().isNotEmpty;
+      if (isPokemon) {
+        card['supertype'] = 'Pokémon';
+        card['category'] = 'Pokémon';
+        final types = card['types'];
+        if (types is List && types.isNotEmpty) {
+          final primaryType = types.first.toString().trim();
+          card['types'] = primaryType.isEmpty ? <String>[] : <String>[primaryType];
+        }
+        card['trainerSubtype'] = null;
+      } else if ((card['supertype'] ?? '').toString().toLowerCase() == 'trainer') {
+        final rules = (card['rulesText'] ?? '').toString().toLowerCase();
+        if (rules.contains('supporter card during your turn')) {
+          card['trainerSubtype'] = 'Supporter';
+        } else if (rules.contains('stadium card during your turn')) {
+          card['trainerSubtype'] = 'Stadium';
+        } else if (rules.contains('pokemon tool') || rules.contains('pokémon tool')) {
+          card['trainerSubtype'] = 'Pokémon Tool';
+        } else {
+          card['trainerSubtype'] = null;
+          card['needsReview'] = true;
+        }
+      }
+      if (cardName.isEmpty || number.isEmpty) continue;
+      card['collectionId'] ??= id;
+      card['collectionName'] ??= name;
+      normalized.add(card);
+    }
+    if (normalized.isNotEmpty) await _mergeSharedIndex(sharedIndex, normalized);
   }
 
   /// Copies a user-selected set logo into /sdcard/meuapp/logos and
