@@ -321,6 +321,102 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
   }
 
+  Future<void> atualizarCatalogoRemoto() async {
+    if (carregando) return;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final request = await client.getUrl(Uri.parse(
+        'https://raw.githubusercontent.com/meucebonerd-ux/TCG/main/assets/data/dados_cartas.json',
+      )).timeout(const Duration(seconds: 25));
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(const Duration(seconds: 30));
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('GitHub respondeu HTTP ${response.statusCode}.');
+      }
+      final raw = await utf8.decoder.bind(response).join()
+          .timeout(const Duration(seconds: 45));
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map || decoded['cards'] is! List ||
+          (decoded['cards'] as List).isEmpty) {
+        throw const FormatException('O catálogo remoto está vazio ou possui formato inválido.');
+      }
+
+      final remoteCards = (decoded['cards'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (remoteCards.length != (decoded['cards'] as List).length) {
+        throw const FormatException('O catálogo remoto contém registros inválidos.');
+      }
+      for (final card in remoteCards) {
+        final id = (card['collectionId'] ?? '').toString().trim();
+        final name = (card['name'] ?? '').toString().trim();
+        final number = (card['number'] ?? '').toString().trim();
+        final imageKey = (card['slug'] ?? card['file'] ?? '').toString().trim();
+        final category = (card['supertype'] ?? card['category'] ?? '').toString().trim();
+        if (id.isEmpty || name.isEmpty || number.isEmpty ||
+            imageKey.isEmpty || category.isEmpty) {
+          throw const FormatException('O catálogo remoto contém cartas sem campos obrigatórios.');
+        }
+      }
+
+      final indexFile = File('/sdcard/meuapp/dados_cartas.json');
+      final merged = <String, Map<String, dynamic>>{};
+      if (await indexFile.exists()) {
+        final localDecoded = jsonDecode(await indexFile.readAsString());
+        if (localDecoded is! Map || localDecoded['cards'] is! List) {
+          throw const FormatException('O índice local está inválido. Nenhum dado foi substituído.');
+        }
+        for (final item in localDecoded['cards']) {
+          if (item is! Map) {
+            throw const FormatException('O índice local contém um registro inválido. Nenhum dado foi substituído.');
+          }
+          final card = Map<String, dynamic>.from(item);
+          final id = (card['collectionId'] ?? '').toString();
+          final keyPart = (card['slug'] ?? card['file'] ?? card['number'] ?? '').toString();
+          if (id.isNotEmpty && keyPart.isNotEmpty) merged['$id|$keyPart'] = card;
+        }
+      }
+      for (final card in remoteCards) {
+        final id = card['collectionId'].toString();
+        final keyPart = (card['slug'] ?? card['file'] ?? card['number']).toString();
+        merged['$id|$keyPart'] = <String, dynamic>{
+          ...?merged['$id|$keyPart'],
+          ...card,
+        };
+      }
+
+      final payload = <String, dynamic>{
+        'version': decoded['version'] ?? 1,
+        'generatedAt': decoded['generatedAt'] ?? DateTime.now().toIso8601String(),
+        'cards': merged.values.toList(),
+      };
+      await indexFile.parent.create(recursive: true);
+      final temporary = File('${indexFile.path}.tmp');
+      await temporary.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(payload),
+        flush: true,
+      );
+      await temporary.rename(indexFile.path);
+
+      _indiceCartasCache = null;
+      _cartasPorColecao.clear();
+      _cartasBuscaGlobalCache = null;
+      await carregarColecoes();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Catálogo atualizado: ${remoteCards.length} cartas sincronizadas.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível atualizar o catálogo: $error')),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> carregarColecoes() async {
     setState(() { carregando = true; erroMsg = ''; });
     try {
@@ -1539,7 +1635,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
               icon: Icon(escuro ? Icons.light_mode : Icons.dark_mode)),
           ),
           IconButton(tooltip: 'Importar coleção', onPressed: importarColecaoManual, icon: const Icon(Icons.create_new_folder_outlined)),
-          IconButton(tooltip: 'Atualizar', onPressed: carregarColecoes, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: 'Atualizar catálogo pela internet', onPressed: atualizarCatalogoRemoto, icon: const Icon(Icons.cloud_download_outlined)),
+          IconButton(tooltip: 'Recarregar coleções locais', onPressed: carregarColecoes, icon: const Icon(Icons.refresh)),
         ],
       ),
       floatingActionButton: carregando || erroMsg.isNotEmpty || colecoes.isEmpty
@@ -1657,7 +1754,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                               onTap: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => CartaDetalheScreen(carta: carta),
+                                  builder: (_) => CartaDetalheScreen(carta: carta, cartas: cartasExibidas, initialIndex: index),
                                 ),
                               ),
                               child: Card(
@@ -1705,7 +1802,7 @@ class CartasScreen extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CartaDetalheScreen(carta: carta),
+                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: colecao.cartas, initialIndex: index),
                     ),
                   ),
                   child: Card(
@@ -1869,7 +1966,7 @@ class _BuscaGlobalResultadosScreenState
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CartaDetalheScreen(carta: carta),
+                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: cartasOrdenadas, initialIndex: index),
                     ),
                   ),
                   child: Card(
@@ -1892,10 +1989,42 @@ class _BuscaGlobalResultadosScreenState
   }
 }
 
-class CartaDetalheScreen extends StatelessWidget {
+class CartaDetalheScreen extends StatefulWidget {
   final Carta carta;
+  final List<Carta> cartas;
+  final int initialIndex;
 
-  const CartaDetalheScreen({super.key, required this.carta});
+  const CartaDetalheScreen({
+    super.key,
+    required this.carta,
+    this.cartas = const <Carta>[],
+    this.initialIndex = 0,
+  });
+
+  @override
+  State<CartaDetalheScreen> createState() => _CartaDetalheScreenState();
+}
+
+class _CartaDetalheScreenState extends State<CartaDetalheScreen> {
+  late final PageController _pageController;
+  late final List<Carta> _cartas;
+  int _indiceAtual = 0;
+
+  Carta get carta => _cartas[_indiceAtual];
+
+  @override
+  void initState() {
+    super.initState();
+    _cartas = widget.cartas.isEmpty ? <Carta>[widget.carta] : widget.cartas;
+    _indiceAtual = widget.initialIndex.clamp(0, _cartas.length - 1).toInt();
+    _pageController = PageController(initialPage: _indiceAtual);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   Future<void> copiarParaDownload(BuildContext context) async {
     try {
@@ -1921,6 +2050,15 @@ class CartaDetalheScreen extends StatelessWidget {
     }
   }
 
+  void _irParaCarta(int indice) {
+    if (indice < 0 || indice >= _cartas.length) return;
+    _pageController.animateToPage(
+      indice,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1928,19 +2066,52 @@ class CartaDetalheScreen extends StatelessWidget {
       body: Column(
         children: [
           Expanded(
-            child: InteractiveViewer(
-              child: Center(
-                child: Image.file(
-                  carta.arquivo,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.broken_image, size: 64),
-                ),
-              ),
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: _cartas.length,
+              onPageChanged: (index) => setState(() => _indiceAtual = index),
+              itemBuilder: (context, index) {
+                final item = _cartas[index];
+                return InteractiveViewer(
+                  child: Center(
+                    child: Image.file(
+                      item.arquivo,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.broken_image, size: 64),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
+          if (_cartas.length > 1)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    tooltip: 'Carta anterior',
+                    onPressed: _indiceAtual > 0 ? () => _irParaCarta(_indiceAtual - 1) : null,
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Text(
+                    '${_indiceAtual + 1} / ${_cartas.length}',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  IconButton(
+                    tooltip: 'Próxima carta',
+                    onPressed: _indiceAtual < _cartas.length - 1
+                        ? () => _irParaCarta(_indiceAtual + 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: ElevatedButton.icon(
               onPressed: () => copiarParaDownload(context),
               icon: const Icon(Icons.download),
