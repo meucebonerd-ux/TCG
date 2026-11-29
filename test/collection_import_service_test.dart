@@ -228,6 +228,21 @@ void main() {
         ]
       }));
 
+      await sharedIndex.parent.create(recursive: true);
+      await sharedIndex.writeAsString(jsonEncode({
+        'schemaVersion': 3,
+        'cards': [
+          {
+            'collectionId': '111254',
+            'slug': 'bellsprout-aura-seeker-001-078',
+            'name': 'Bellsprout',
+            'supertype': 'Trainer',
+            'trainerSubtype': 'Stadium',
+            'appCustomField': 'preservar'
+          }
+        ]
+      }));
+
       await CollectionImportService.registerExistingDirectoryMetadata(
         source: source,
         sharedIndex: sharedIndex,
@@ -239,6 +254,8 @@ void main() {
       expect(cards.first['collectionId'], '111254');
       expect(cards.first['supertype'], 'Pokémon');
       expect(cards.first['types'], ['Grass']);
+      expect(cards.first['appCustomField'], 'preservar');
+      expect(index['schemaVersion'], 3);
     });
 
     test('registers a selected collection logo without removing existing entries', () async {
