@@ -146,7 +146,7 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                       ),
                     )
                   : GridView.builder(
-                      padding: const EdgeInsets.all(3),
+                      padding: const EdgeInsets.all(1),
                       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 3,
                         childAspectRatio: 0.70,
@@ -163,18 +163,42 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                             onTap: deckCard.imageUrl.isEmpty
                                 ? null
                                 : () => _showImage(deckCard.imageUrl),
-                            child: SizedBox.expand(
-                              child: deckCard.imageUrl.isEmpty
-                                  ? const Center(
-                                      child: Icon(Icons.image_not_supported_outlined, size: 30),
-                                    )
-                                  : Image.network(
-                                      deckCard.imageUrl,
-                                      fit: BoxFit.fill,
-                                      errorBuilder: (_, __, ___) => const Center(
-                                        child: Icon(Icons.broken_image_outlined, size: 26),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                deckCard.imageUrl.isEmpty
+                                    ? const Center(
+                                        child: Icon(Icons.image_not_supported_outlined, size: 30),
+                                      )
+                                    : Image.network(
+                                        deckCard.imageUrl,
+                                        fit: BoxFit.fill,
+                                        errorBuilder: (_, __, ___) => const Center(
+                                          child: Icon(Icons.broken_image_outlined, size: 26),
+                                        ),
+                                      ),
+                                Positioned(
+                                  right: 4,
+                                  bottom: 4,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.78),
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                      child: Text(
+                                        '${deckCard.quantity}x',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         );
