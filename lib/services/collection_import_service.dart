@@ -20,6 +20,33 @@ class ImportedCollection {
 class CollectionImportService {
   static const imageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
 
+  /// Resolves the one existing TCG collection root, regardless of accent/case.
+  /// Creates the preferred path only when no equivalent folder exists.
+  static Future<Directory> resolveCollectionRoot({
+    required Directory appRoot,
+    String preferredName = 'tcg físico',
+  }) async {
+    await appRoot.create(recursive: true);
+    String normalize(String value) => value
+        .toLowerCase()
+        .replaceAll('á', 'a').replaceAll('à', 'a').replaceAll('ã', 'a')
+        .replaceAll('â', 'a').replaceAll('é', 'e').replaceAll('ê', 'e')
+        .replaceAll('í', 'i').replaceAll('ó', 'o').replaceAll('ô', 'o')
+        .replaceAll('õ', 'o').replaceAll('ú', 'u').replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim();
+    final expected = normalize(preferredName);
+    await for (final entity in appRoot.list(followLinks: false)) {
+      if (entity is Directory) {
+        final name = entity.uri.pathSegments.where((part) => part.isNotEmpty).last;
+        if (normalize(name) == expected) return entity;
+      }
+    }
+    final created = Directory('${appRoot.path}/$preferredName');
+    await created.create(recursive: true);
+    return created;
+  }
+
   /// Imports one collection into the existing TCG Físico root.
   /// It never replaces an existing folder or card index entry.
   static Future<ImportedCollection> importDirectory({
