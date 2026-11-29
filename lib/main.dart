@@ -171,6 +171,23 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         sharedIndex: File('/sdcard/meuapp/dados_cartas.json'),
       );
 
+      // Logo selection is optional. If the folder already contains a recognized
+      // logo, the normal collection scan will find it; otherwise the user may
+      // associate an image and have it registered automatically.
+      final logoPick = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        allowMultiple: false,
+        dialogTitle: 'Selecione o logo de ${imported.name} (opcional)',
+      );
+      if (logoPick != null && logoPick.files.single.path != null) {
+        await CollectionImportService.registerLogo(
+          logoSource: File(logoPick.files.single.path!),
+          collectionId: imported.id,
+          logosDirectory: Directory('/sdcard/meuapp/logos'),
+          logoCatalog: File('/sdcard/meuapp/logos/catalogo.json'),
+        );
+      }
+
       _indiceCartasCache = null;
       _cartasPorColecao.clear();
       _cartasBuscaGlobalCache = null;
@@ -258,6 +275,17 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
             final candidata = File('${pasta.path}/$nomeLogo');
             if (await candidata.exists()) {
               logo = candidata;
+              break;
+            }
+          }
+        }
+        if (logo == null || !await logo.exists()) {
+          await for (final entity in pasta.list(recursive: true, followLinks: false)) {
+            if (entity is! File) continue;
+            final filename = entity.uri.pathSegments.last.toLowerCase();
+            final isImage = extensoesImagem.any(filename.endsWith);
+            if (isImage && (filename.contains('logo') || filename.contains('symbol'))) {
+              logo = entity;
               break;
             }
           }
