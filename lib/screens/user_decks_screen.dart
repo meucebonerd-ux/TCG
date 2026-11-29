@@ -442,7 +442,7 @@ class UserDeckDetailScreen extends StatelessWidget {
                         bottom: 4,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.78),
+                            color: Colors.black.withOpacity(0.78),
                             borderRadius: BorderRadius.circular(5),
                           ),
                           child: Padding(
