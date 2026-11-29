@@ -181,7 +181,8 @@ class CollectionImportService {
         .replaceAll(RegExp(r'\s+'), '_')
         .trim();
     final target = Directory('${destinationRoot.path}/${id}_${safeName}');
-    final sourceIsTarget = source.absolute.path == target.absolute.path;
+    final sourceIsTarget = await target.exists() &&
+        await FileSystemEntity.identical(source.path, target.path);
     if (await target.exists() && !sourceIsTarget) {
       throw FormatException('A coleção "$name" (ID $id) já existe. Nada foi substituído.');
     }
