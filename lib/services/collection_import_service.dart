@@ -47,7 +47,7 @@ class CollectionImportService {
       if (global is Map && global['cards'] is List) {
         final folder = _folderName(source);
         final prefix = folder.contains('_') ? folder.substring(0, folder.indexOf('_')) : '';
-        final folderName = _normalizeName(folder.replaceFirst(RegExp(r'^\\d+_'), ''));
+        final folderName = _normalizeName(folder.replaceFirst(RegExp(r'^\d+_'), ''));
         final matches = (global['cards'] as List).whereType<Map>().where((item) {
           final cardId = (item['collectionId'] ?? '').toString();
           final cardName = _normalizeName((item['collectionName'] ?? '').toString());
@@ -116,7 +116,7 @@ class CollectionImportService {
       }
     }
     final missing = normalizedCards.where((card) {
-      final raw = (card['file'] ?? '').toString().replaceAll('\\\\', '/').split('/').last;
+      final raw = (card['file'] ?? '').toString().replaceAll('\\', '/').split('/').last;
       final files = card['files'];
       final candidates = <String>[
         if (raw.isNotEmpty) raw,
@@ -125,7 +125,7 @@ class CollectionImportService {
       ];
       return candidates.isNotEmpty &&
           !candidates.any((candidate) => imageNames.contains(_normalizeFileName(candidate)) ||
-              imageNames.any((image) => image.startsWith(_normalizeFileName(candidate) + '.')));
+              imageNames.any((image) => image.startsWith(_normalizeFileName(candidate) + '.') || image.startsWith(_normalizeFileName(candidate) + '__')));
     }).length;
     if (missing > 0) {
       throw FormatException('$missing carta(s) do catálogo não têm imagem correspondente. Nenhum arquivo foi copiado.');
