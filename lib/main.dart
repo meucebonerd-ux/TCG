@@ -361,12 +361,14 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       }
 
       final indexFile = File('/sdcard/meuapp/dados_cartas.json');
+      final localPayload = <String, dynamic>{'version': 1, 'cards': <dynamic>[]};
       final merged = <String, Map<String, dynamic>>{};
       if (await indexFile.exists()) {
         final localDecoded = jsonDecode(await indexFile.readAsString());
         if (localDecoded is! Map || localDecoded['cards'] is! List) {
           throw const FormatException('O índice local está inválido. Nenhum dado foi substituído.');
         }
+        localPayload.addAll(Map<String, dynamic>.from(localDecoded));
         for (final item in localDecoded['cards']) {
           if (item is! Map) {
             throw const FormatException('O índice local contém um registro inválido. Nenhum dado foi substituído.');
@@ -387,8 +389,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       }
 
       final payload = <String, dynamic>{
-        'version': decoded['version'] ?? 1,
-        'generatedAt': decoded['generatedAt'] ?? DateTime.now().toIso8601String(),
+        ...localPayload,
+        ...Map<String, dynamic>.from(decoded),
+        'version': decoded['version'] ?? localPayload['version'] ?? 1,
+        'generatedAt': decoded['generatedAt'] ?? localPayload['generatedAt'] ??
+            DateTime.now().toIso8601String(),
         'cards': merged.values.toList(),
       };
       await indexFile.parent.create(recursive: true);
