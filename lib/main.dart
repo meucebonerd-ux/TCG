@@ -167,7 +167,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final source = Directory(caminho);
       final imported = await CollectionImportService.importDirectory(
         source: source,
-        destinationRoot: Directory(raizColecoes),
+        destinationRoot: await CollectionImportService.resolveCollectionRoot(\n          appRoot: Directory('/sdcard/meuapp'),\n        ),
         sharedIndex: File('/sdcard/meuapp/dados_cartas.json'),
       );
 
@@ -329,12 +329,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       }
       final pastaBase = Directory('/sdcard/meuapp');
       if (!await pastaBase.exists()) throw Exception('Pasta /sdcard/meuapp não encontrada.');
-      String normalizarNome(String valor) => valor.toLowerCase().replaceAll('á','a').replaceAll('à','a').replaceAll('ã','a').replaceAll('â','a').replaceAll('é','e').replaceAll('ê','e').replaceAll('í','i').replaceAll('ó','o').replaceAll('ô','o').replaceAll('õ','o').replaceAll('ú','u').replaceAll('ç','c').trim();
-      Directory? raiz;
-      await for (final item in pastaBase.list(followLinks: false)) {
-        if (item is Directory && normalizarNome(item.path.split(Platform.pathSeparator).last) == 'tcg fisico') { raiz = item; break; }
-      }
-      if (raiz == null) throw Exception('Pasta "tcg fisico" não encontrada dentro de /sdcard/meuapp.');
+      final raiz = await CollectionImportService.resolveCollectionRoot(appRoot: pastaBase);
       final pastaLogos = Directory('/sdcard/meuapp/logos');
       final arquivosLogo = <String, String>{};
       final ordemCatalogo = <String, int>{};
