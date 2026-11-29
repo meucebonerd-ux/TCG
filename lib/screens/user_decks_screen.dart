@@ -410,34 +410,30 @@ class UserDeckDetailScreen extends StatelessWidget {
             child: GridView.builder(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 0.72,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 12,
+                crossAxisCount: 3,
+                childAspectRatio: 0.70,
+                crossAxisSpacing: 3,
+                mainAxisSpacing: 3,
               ),
               itemCount: cards.length,
               itemBuilder: (context, index) {
                 final card = cards[index];
                 final image = card['imageUrl']?.toString() ?? '';
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: image.isEmpty
-                          ? Container(
-                              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceVariant, borderRadius: BorderRadius.circular(10)),
-                              child: const Icon(Icons.image_not_supported_outlined, size: 36),
-                            )
-                          : ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.network(image, fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
-                            ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(card['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('${card['collectionId']} ${card['number']}  •  ×${card['quantity']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
-                  ],
+                return Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: image.isEmpty
+                      ? Container(
+                          color: Theme.of(context).colorScheme.surfaceVariant,
+                          child: const Icon(Icons.image_not_supported_outlined, size: 36),
+                        )
+                      : Image.network(
+                          image,
+                          fit: BoxFit.fill,
+                          errorBuilder: (_, __, ___) => const Center(
+                            child: Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
                 );
               },
             ),
