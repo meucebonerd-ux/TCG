@@ -358,6 +358,49 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       String idDaPasta(Directory pasta) { final nome = _nomePasta(pasta); final p = nome.indexOf('_'); return p > 0 ? nome.substring(0, p) : nome; }
       final pastas = <Directory>[];
       await for (final item in raiz.list(followLinks: false)) { if (item is Directory) pastas.add(item); }
+
+      // A data pode estar nos metadados da própria coleção, mesmo quando ela
+      // foi copiada manualmente e ainda não possui entrada no catálogo de logos.
+      for (final pasta in pastas) {
+        final id = idDaPasta(pasta);
+        if (datasCatalogo.containsKey(id)) continue;
+        final metadataFiles = <File>[];
+        for (final filename in ['collection.json', 'dados_cartas.json']) {
+          final file = File('${pasta.path}/$filename');
+          if (await file.exists()) metadataFiles.add(file);
+        }
+        await for (final entity in pasta.list(followLinks: false)) {
+          if (entity is File) {
+            final filename = entity.uri.pathSegments.last.toLowerCase();
+            if (filename.startsWith('metadata_') && filename.endsWith('.json')) {
+              metadataFiles.add(entity);
+            }
+          }
+        }
+        for (final file in metadataFiles) {
+          try {
+            final metadata = jsonDecode(await file.readAsString());
+            if (metadata is! Map) continue;
+            final set = metadata['set'] is Map
+                ? Map<String, dynamic>.from(metadata['set'] as Map)
+                : <String, dynamic>{};
+            final rawDate = metadata['releaseDate'] ??
+                metadata['dataLancamento'] ??
+                metadata['release_date'] ??
+                set['releaseDate'] ??
+                set['dataLancamento'] ??
+                set['release_date'];
+            final date = DateTime.tryParse(rawDate?.toString() ?? '');
+            if (date != null) {
+              datasCatalogo[id] = date;
+              break;
+            }
+          } catch (e) {
+            debugPrint('Data de lançamento inválida em ${file.path}: $e');
+          }
+        }
+      }
+
       pastas.sort((x, y) {
         final idA = idDaPasta(x), idB = idDaPasta(y);
         final dataA = datasCatalogo[idA], dataB = datasCatalogo[idB];
