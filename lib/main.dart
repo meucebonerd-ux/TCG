@@ -277,7 +277,10 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final decoded = await catalog.exists() ? jsonDecode(await catalog.readAsString()) : <dynamic>[];
     if (decoded is! List) throw const FormatException('Catálogo de coleções inválido.');
     final entries = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-    final current = entries.where((e) => e['id']?.toString() == id).firstOrNull;
+    Map<String, dynamic>? current;
+    for (final entry in entries) {
+      if (entry['id']?.toString() == id) { current = entry; break; }
+    }
     final initial = DateTime.tryParse((current?['releaseDate'] ?? '').toString()) ?? DateTime.now();
     if (!mounted) return;
     final selected = await showDatePicker(
@@ -321,6 +324,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final pastaLogos = Directory('/sdcard/meuapp/logos');
       final arquivosLogo = <String, String>{};
       final ordemCatalogo = <String, int>{};
+      final datasCatalogo = <String, DateTime>{};
       final anosCatalogo = <String, String>{};
       final arquivoCatalogo = File('${pastaLogos.path}/catalogo.json');
       if (await arquivoCatalogo.exists()) {
@@ -331,6 +335,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
             final id = item['id']?.toString(); final nomeArquivo = item['arquivo']?.toString();
             if (id != null && id.isNotEmpty && nomeArquivo != null) {
               arquivosLogo[id] = nomeArquivo; ordemCatalogo[id] = i;
+              final dataRaw = item['releaseDate'] ?? item['dataLancamento'];
+              final dataLancamento = DateTime.tryParse(dataRaw?.toString() ?? '');
+              if (dataLancamento != null) datasCatalogo[id] = dataLancamento;
               final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
               final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
               if (match != null) anosCatalogo[id] = match.group(0)!;
@@ -341,7 +348,17 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       String idDaPasta(Directory pasta) { final nome = _nomePasta(pasta); final p = nome.indexOf('_'); return p > 0 ? nome.substring(0, p) : nome; }
       final pastas = <Directory>[];
       await for (final item in raiz.list(followLinks: false)) { if (item is Directory) pastas.add(item); }
-      pastas.sort((x, y) { final a = ordemCatalogo[idDaPasta(x)] ?? 999999; final b = ordemCatalogo[idDaPasta(y)] ?? 999999; return a != b ? a.compareTo(b) : _nomePasta(x).toLowerCase().compareTo(_nomePasta(y).toLowerCase()); });
+      pastas.sort((x, y) {
+        final idA = idDaPasta(x), idB = idDaPasta(y);
+        final dataA = datasCatalogo[idA], dataB = datasCatalogo[idB];
+        if (dataA != null && dataB != null) return dataB.compareTo(dataA);
+        if (dataA != null) return -1;
+        if (dataB != null) return 1;
+        final ordemA = ordemCatalogo[idA] ?? 999999;
+        final ordemB = ordemCatalogo[idB] ?? 999999;
+        if (ordemA != ordemB) return ordemA.compareTo(ordemB);
+        return _nomePasta(x).toLowerCase().compareTo(_nomePasta(y).toLowerCase());
+      });
       _indiceCartasCache = null;
       _cartasPorColecao.clear();
       _cartasBuscaGlobalCache = null;
