@@ -1382,6 +1382,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                 ),
                               ),
                               child: Card(
+                                margin: EdgeInsets.zero,
                                 clipBehavior: Clip.antiAlias,
                                 child: Image.file(
                                   carta.arquivo,
@@ -1429,6 +1430,7 @@ class CartasScreen extends StatelessWidget {
                     ),
                   ),
                   child: Card(
+                    margin: EdgeInsets.zero,
                     clipBehavior: Clip.antiAlias,
                     child: Image.file(
                       carta.arquivo,
@@ -1592,6 +1594,7 @@ class _BuscaGlobalResultadosScreenState
                     ),
                   ),
                   child: Card(
+                    margin: EdgeInsets.zero,
                     clipBehavior: Clip.antiAlias,
                     child: Image.file(
                       carta.arquivo,
