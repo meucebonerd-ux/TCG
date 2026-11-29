@@ -210,6 +210,37 @@ void main() {
       expect(await File('${result.directory.path}/metadata_Aura_Seeker_111254.json').exists(), isTrue);
     });
 
+    test('synchronizes metadata from a folder already placed in TCG Fisico', () async {
+      final source = Directory('${collectionRoot.path}/111254_Aura_Seeker');
+      await source.create(recursive: true);
+      await File('${source.path}/bellsprout.webp').writeAsBytes([1, 2, 3]);
+      await File('${source.path}/metadata_Aura_Seeker_111254.json').writeAsString(jsonEncode({
+        'set': {'id': '111254', 'name': 'Aura Seeker', 'language': 'JP'},
+        'totalCards': 1,
+        'cards': [
+          {
+            'collectionId': '111254', 'collectionName': 'Aura Seeker',
+            'name': 'Bellsprout', 'number': '001/078', 'numberSort': 1,
+            'file': 'bellsprout.webp', 'slug': 'bellsprout-aura-seeker-001-078',
+            'hp': 60, 'stage': 'Basic', 'supertype': 'Trainer',
+            'trainerSubtype': 'Stadium', 'types': ['Grass', 'Fire', 'Colorless']
+          }
+        ]
+      }));
+
+      await CollectionImportService.registerExistingDirectoryMetadata(
+        source: source,
+        sharedIndex: sharedIndex,
+      );
+
+      final index = jsonDecode(await sharedIndex.readAsString()) as Map;
+      final cards = index['cards'] as List;
+      expect(cards.length, 1);
+      expect(cards.first['collectionId'], '111254');
+      expect(cards.first['supertype'], 'Pokémon');
+      expect(cards.first['types'], ['Grass']);
+    });
+
     test('registers a selected collection logo without removing existing entries', () async {
       final logoSource = File('${temp.path}/aura-seeker-logo.webp');
       await logoSource.writeAsBytes([1, 2, 3]);
