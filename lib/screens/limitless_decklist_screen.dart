@@ -145,69 +145,40 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                         'A decklist não está disponível publicamente.',
                       ),
                     )
-                  : Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${_cards.length} cartas diferentes',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium,
-                                ),
-                              ),
-                              Text('$_total cartas'),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: GridView.builder(
-                            padding: const EdgeInsets.fromLTRB(6, 0, 6, 16),
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
-                              childAspectRatio: 0.62,
-                              crossAxisSpacing: 8,
-                              mainAxisSpacing: 10,
-                            ),
-                            itemCount: _cards.length,
-                            itemBuilder: (context, index) {
-                              final deckCard = _cards[index];
-                              return Card(
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: deckCard.imageUrl.isEmpty ? null : () => _showImage(deckCard.imageUrl),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(5),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                                      children: [
-                                        Expanded(
-                                          child: deckCard.imageUrl.isEmpty
-                                              ? const Center(child: Icon(Icons.image_not_supported_outlined, size: 30))
-                                              : Image.network(deckCard.imageUrl, fit: BoxFit.contain,
-                                                  errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 26))),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(deckCard.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                                        const SizedBox(height: 1),
-                                        Row(
-                                          children: [
-                                            Expanded(child: Text('${deckCard.collectionId.toUpperCase()} ${deckCard.number}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9))),
-                                            Text('×${deckCard.quantity}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
-                                          ],
-                                        ),
-                                      ],
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(3),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        childAspectRatio: 0.70,
+                        crossAxisSpacing: 3,
+                        mainAxisSpacing: 3,
+                      ),
+                      itemCount: _cards.length,
+                      itemBuilder: (context, index) {
+                        final deckCard = _cards[index];
+                        return Card(
+                          margin: EdgeInsets.zero,
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: deckCard.imageUrl.isEmpty
+                                ? null
+                                : () => _showImage(deckCard.imageUrl),
+                            child: SizedBox.expand(
+                              child: deckCard.imageUrl.isEmpty
+                                  ? const Center(
+                                      child: Icon(Icons.image_not_supported_outlined, size: 30),
+                                    )
+                                  : Image.network(
+                                      deckCard.imageUrl,
+                                      fit: BoxFit.fill,
+                                      errorBuilder: (_, __, ___) => const Center(
+                                        child: Icon(Icons.broken_image_outlined, size: 26),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              );
-                            },
+                            ),
                           ),
-                        )
-                      ],
+                        );
+                      },
                     ),
     );
   }
