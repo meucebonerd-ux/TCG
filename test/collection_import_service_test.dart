@@ -84,6 +84,70 @@ void main() {
       expect(await File('${result.directory.path}/pikachu.png').exists(), isTrue);
     });
 
+
+    test('preserves all existing top-level catalog metadata when merging', () async {
+      final source = Directory('${temp.path}/incoming');
+      await source.create(recursive: true);
+      await File('${source.path}/pikachu.png').writeAsBytes([1, 2, 3]);
+      await File('${source.path}/collection.json').writeAsString(jsonEncode({
+        'collectionId': '999',
+        'collectionName': 'Nova',
+        'cards': [
+          {'name': 'Pikachu', 'number': '1/1', 'supertype': 'Pokémon', 'file': 'pikachu.png', 'slug': 'pikachu'}
+        ]
+      }));
+      await sharedIndex.parent.create(recursive: true);
+      await sharedIndex.writeAsString(jsonEncode({
+        'version': 7,
+        'schemaVersion': 3,
+        'collections': [{'id': 'old', 'name': 'Coleção antiga'}],
+        'generatedAt': '2026-01-01T00:00:00.000Z',
+        'cards': [
+          {'collectionId': 'old', 'slug': 'old-card', 'name': 'Carta antiga'}
+        ]
+      }));
+
+      await CollectionImportService.importDirectory(
+        source: source,
+        destinationRoot: collectionRoot,
+        sharedIndex: sharedIndex,
+      );
+
+      final index = jsonDecode(await sharedIndex.readAsString()) as Map;
+      expect(index['version'], 7);
+      expect(index['schemaVersion'], 3);
+      expect(index['collections'], [{'id': 'old', 'name': 'Coleção antiga'}]);
+      expect((index['cards'] as List).length, 2);
+    });
+
+    test('does not destroy an invalid existing global index', () async {
+      final source = Directory('${temp.path}/incoming');
+      await source.create(recursive: true);
+      await File('${source.path}/pikachu.png').writeAsBytes([1, 2, 3]);
+      await File('${source.path}/collection.json').writeAsString(jsonEncode({
+        'collectionId': '999',
+        'collectionName': 'Nova',
+        'cards': [
+          {'name': 'Pikachu', 'number': '1/1', 'supertype': 'Pokémon', 'file': 'pikachu.png', 'slug': 'pikachu'}
+        ]
+      }));
+      await sharedIndex.parent.create(recursive: true);
+      const original = '{ arquivo inválido';
+      await sharedIndex.writeAsString(original);
+
+      await expectLater(
+        CollectionImportService.importDirectory(
+          source: source,
+          destinationRoot: collectionRoot,
+          sharedIndex: sharedIndex,
+        ),
+        throwsFormatException,
+      );
+
+      expect(await sharedIndex.readAsString(), original);
+      expect(await Directory('${collectionRoot.path}/999_Nova').exists(), isFalse);
+    });
+
     test('rejects collections without a catalog', () async {
       final source = Directory('${temp.path}/empty');
       await source.create();
