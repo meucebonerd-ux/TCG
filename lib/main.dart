@@ -167,7 +167,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final source = Directory(caminho);
       final imported = await CollectionImportService.importDirectory(
         source: source,
-        destinationRoot: await CollectionImportService.resolveCollectionRoot(\n          appRoot: Directory('/sdcard/meuapp'),\n        ),
+        destinationRoot: await CollectionImportService.resolveCollectionRoot(
+          appRoot: Directory('/sdcard/meuapp'),
+        ),
         sharedIndex: File('/sdcard/meuapp/dados_cartas.json'),
       );
 
