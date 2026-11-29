@@ -408,12 +408,12 @@ class UserDeckDetailScreen extends StatelessWidget {
           ),
           Expanded(
             child: GridView.builder(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 20),
+              padding: const EdgeInsets.all(1),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
                 childAspectRatio: 0.70,
-                crossAxisSpacing: 3,
-                mainAxisSpacing: 3,
+                crossAxisSpacing: 1,
+                mainAxisSpacing: 1,
               ),
               itemCount: cards.length,
               itemBuilder: (context, index) {
@@ -422,18 +422,44 @@ class UserDeckDetailScreen extends StatelessWidget {
                 return Card(
                   margin: EdgeInsets.zero,
                   clipBehavior: Clip.antiAlias,
-                  child: image.isEmpty
-                      ? Container(
-                          color: Theme.of(context).colorScheme.surfaceVariant,
-                          child: const Icon(Icons.image_not_supported_outlined, size: 36),
-                        )
-                      : Image.network(
-                          image,
-                          fit: BoxFit.fill,
-                          errorBuilder: (_, __, ___) => const Center(
-                            child: Icon(Icons.broken_image_outlined),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      image.isEmpty
+                          ? Container(
+                              color: Theme.of(context).colorScheme.surfaceVariant,
+                              child: const Icon(Icons.image_not_supported_outlined, size: 36),
+                            )
+                          : Image.network(
+                              image,
+                              fit: BoxFit.fill,
+                              errorBuilder: (_, __, ___) => const Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                      Positioned(
+                        right: 4,
+                        bottom: 4,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                            child: Text(
+                              '${card['quantity']}x',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                         ),
+                      ),
+                    ],
+                  ),
                 );
               },
             ),
