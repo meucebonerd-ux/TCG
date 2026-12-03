@@ -181,10 +181,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final anosCatalogo = <String, String>{};
       final arquivoCatalogo = File('${pastaLogos.path}/catalogo.json');
       dynamic dadosCatalogo;
-      if (await arquivoCatalogo.exists()) {
-        dadosCatalogo = jsonDecode(await arquivoCatalogo.readAsString());
-      } else {
-        try { dadosCatalogo = jsonDecode(await rootBundle.loadString('assets/data/catalogo_colecoes.json')); } catch (_) { dadosCatalogo = const <dynamic>[]; }
+      try {
+        // O catálogo empacotado no APK é a fonte oficial da ordem e das datas.
+        dadosCatalogo = jsonDecode(await rootBundle.loadString('assets/data/catalogo_colecoes.json'));
+      } catch (_) {
+        if (await arquivoCatalogo.exists()) {
+          dadosCatalogo = jsonDecode(await arquivoCatalogo.readAsString());
+        } else {
+          dadosCatalogo = const <dynamic>[];
+        }
       }
       if (dadosCatalogo is List) {
         final dados = dadosCatalogo;
