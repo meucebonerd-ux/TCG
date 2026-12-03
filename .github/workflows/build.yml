@@ -1,4 +1,5 @@
 name: Build APK
+# Rebuilda APK após sincronização do catálogo de coleções e logos.
 
 on:
   push:
