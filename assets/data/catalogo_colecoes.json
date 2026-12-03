@@ -1820,7 +1820,7 @@
     "ano": "2017",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/f9/d0/12/f9d012a9ceba0cbe47f3c172442609b89f17268ab2a2db42c1c6325a0c1020fa.svg",
-    "arquivo": null,
+    "arquivo": "11127.svg",
     "ordem": 152
   },
   {
@@ -1832,7 +1832,7 @@
     "ano": "2017",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/63/3e/29/633e298c4928da7ecb6d31dd7883f89a7b5136fb262ad6621e0090ecda9c22c1.svg",
-    "arquivo": null,
+    "arquivo": "11126.svg",
     "ordem": 153
   },
   {
@@ -1976,7 +1976,7 @@
     "ano": "2016",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/e4/71/e3/e471e3f94d40d832c2bb3b65b80f22d2e3f4f7aa03852d36d4c87764edebb357.svg",
-    "arquivo": null,
+    "arquivo": "11111.svg",
     "ordem": 165
   },
   {
@@ -1988,7 +1988,7 @@
     "ano": "2016",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/ba/7a/46/ba7a4645477ef82ebc8a3c6c80ff03c0baa4771d568a64d27283cd162fdf9b33.svg",
-    "arquivo": null,
+    "arquivo": "11112.svg",
     "ordem": 166
   },
   {
@@ -2132,7 +2132,7 @@
     "ano": "2015",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/a6/ce/5d/a6ce5d028f612bedf509eb5f3355028a1bdeaf6fee84a463c90e81df71a8b370.svg",
-    "arquivo": null,
+    "arquivo": "11109.svg",
     "ordem": 178
   },
   {
@@ -2144,7 +2144,7 @@
     "ano": "2015",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/41/16/61/411661d1dda17251c8ac050a11c08eb57102c1eb02d7daee57cc2e1989131d33.svg",
-    "arquivo": null,
+    "arquivo": "11110.svg",
     "ordem": 179
   },
   {
@@ -2192,7 +2192,7 @@
     "ano": "2014",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/de/1c/1d/de1c1d82450b67db92e158945e35a461086cf0e3393290c76aebc0f7467fece3.svg",
-    "arquivo": null,
+    "arquivo": "11107.svg",
     "ordem": 183
   },
   {
@@ -2204,7 +2204,7 @@
     "ano": "2014",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/bc/26/e8/bc26e841c3298391c9cd940a54779b50e6f9dfd1f53cc046be764ee0e6e6828d.svg",
-    "arquivo": null,
+    "arquivo": "11108.svg",
     "ordem": 184
   },
   {
@@ -2300,7 +2300,7 @@
     "ano": "2014",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/7f/c1/d6/7fc1d679ba91cbbefaf5a45d5c1cc76eb8ba3ba616c2d554510f8b9138d831f6.svg",
-    "arquivo": null,
+    "arquivo": "11106.svg",
     "ordem": 192
   },
   {
@@ -2312,7 +2312,7 @@
     "ano": "2014",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/46/f5/ee/46f5ee69f22a2e2c458e9c5c6900e12871dd247f961f7de87614785644490dea.svg",
-    "arquivo": null,
+    "arquivo": "11105.svg",
     "ordem": 193
   },
   {
@@ -2672,7 +2672,7 @@
     "ano": "2011",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/9e/43/64/9e4364f7fd2b93541bec9d9f661a8fede753dbd93125fb1f5b790a09df1ee8e6.svg",
-    "arquivo": null,
+    "arquivo": "11103.svg",
     "ordem": 223
   },
   {
@@ -2684,7 +2684,7 @@
     "ano": "2011",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/fb/3c/59/fb3c599c98a237aeda0044b04f2f846e95c8a3d512af01857a5e4489532385bd.svg",
-    "arquivo": null,
+    "arquivo": "11104.svg",
     "ordem": 224
   },
   {
@@ -2876,7 +2876,7 @@
     "ano": "2010",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/67/fc/ab/67fcabbeaf1d987010b20b1e87e058e6aca5c49ac92452dc83a4c418be6b470c.svg",
-    "arquivo": null,
+    "arquivo": "11101.svg",
     "ordem": 240
   },
   {
@@ -2888,7 +2888,7 @@
     "ano": "2010",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/5b/3b/32/5b3b322f5b6570547939747fa766efb8e9bd138b9bca1a0728e13109f5e0b740.svg",
-    "arquivo": null,
+    "arquivo": "11102.svg",
     "ordem": 241
   },
   {
@@ -3284,7 +3284,7 @@
     "ano": "2007",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/96/f4/b7/96f4b7910c57e0844a8e5f564cc0df312a0278f3a3b341b264f6731083d44f02.svg",
-    "arquivo": null,
+    "arquivo": "11100.svg",
     "ordem": 274
   },
   {
@@ -3296,7 +3296,7 @@
     "ano": "2007",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/e4/6b/87/e46b87c4089c3e5ee8963910acbb1caa0119800de3500d44be7bb517cc90c099.svg",
-    "arquivo": null,
+    "arquivo": "1199.svg",
     "ordem": 275
   },
   {
@@ -3632,7 +3632,7 @@
     "ano": "2005",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/02/5b/e3/025be3a9b6ad839a671d8f80279c28a28943d8cd5785878708faad6e50089373.svg",
-    "arquivo": null,
+    "arquivo": "1198.svg",
     "ordem": 303
   },
   {
@@ -3644,7 +3644,7 @@
     "ano": "2005",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/d7/ed/32/d7ed32effe8c9b5b07e622c396c862bd34d21f5c730cb55555963a0bbc76fc92.svg",
-    "arquivo": null,
+    "arquivo": "1197.svg",
     "ordem": 304
   },
   {
@@ -3788,7 +3788,7 @@
     "ano": "2004",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/a2/cf/17/a2cf17203a0987d232bf8071189644860310f1b08fde954bfa2e05a559b014ec.svg",
-    "arquivo": null,
+    "arquivo": "1195.svg",
     "ordem": 316
   },
   {
@@ -3800,7 +3800,7 @@
     "ano": "2004",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/8c/8b/ac/8c8bac49cc13186e12fe974853eba92e6b413984b72c1da8fd0eb62b84d11aef.svg",
-    "arquivo": null,
+    "arquivo": "1196.svg",
     "ordem": 317
   },
   {
@@ -3920,7 +3920,7 @@
     "ano": "2002",
     "series": null,
     "logoUrl": "https://static.tcgcollector.com/content/images/46/96/99/46969929f26276992862a1abffbcde9bf4e1590ec24c71977403aef60b78bf73.svg",
-    "arquivo": null,
+    "arquivo": "11114.svg",
     "ordem": 327
   },
   {
