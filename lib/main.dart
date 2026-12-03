@@ -1320,7 +1320,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                             ? Image.asset(
                                                 item.logoAsset!,
                                                 fit: BoxFit.contain,
-                                                errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined, size: 42),
+                                                errorBuilder: (_, __, ___) => CircleAvatar(radius: 28, child: Text(_monogramaColecao(item.nome))),
                                               )
                                             : CircleAvatar(radius: 28, child: Text(_monogramaColecao(item.nome))),
                                   ),
