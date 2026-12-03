@@ -480,10 +480,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
               );
             }).toList();
           });
-          _prepararCacheBuscaGlobal().catchError((Object erro) {
-            _preparacaoBuscaGlobal = null;
-            debugPrint('Pré-carregamento da busca global falhou: $erro');
-          });
+          // A busca global é preparada somente quando o usuário a solicita.
+          // Evita varrer todas as imagens durante a inicialização.
         } catch (erro) {
           debugPrint('Atualização em segundo plano do catálogo falhou: $erro');
         }
