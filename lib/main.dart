@@ -184,14 +184,17 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (dados is List) for (var i = 0; i < dados.length; i++) {
           final item = dados[i];
           if (item is Map) {
-            final id = item['id']?.toString(); final nomeArquivo = item['arquivo']?.toString();
-            if (id != null && id.isNotEmpty && nomeArquivo != null) {
-              arquivosLogo[id] = nomeArquivo;
-              arquivosLogoAsset[id] = 'assets/images/logos/$nomeArquivo';
+            final id = item['id']?.toString();
+            final nomeArquivo = item['arquivo']?.toString();
+            if (id != null && id.isNotEmpty) {
               ordemCatalogo[id] = (item['ordem'] is num) ? (item['ordem'] as num).toInt() : i;
               final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
               final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
               if (match != null) anosCatalogo[id] = match.group(0)!;
+              if (nomeArquivo != null && nomeArquivo.isNotEmpty && nomeArquivo != 'null') {
+                arquivosLogo[id] = nomeArquivo;
+                arquivosLogoAsset[id] = 'assets/images/logos/$nomeArquivo';
+              }
             }
           }
         }
@@ -361,7 +364,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     try {
       final cartas = await _carregarCartasDaColecao(colecao);
       if (!mounted) return;
-      setState(() { colecaoSelecionada = Colecao(nome: colecao.nome, pasta: colecao.pasta, cartas: cartas, logo: colecao.logo, ano: colecao.ano, totalCartas: colecao.totalCartas); carregandoColecao = false; });
+      setState(() { colecaoSelecionada = Colecao(nome: colecao.nome, pasta: colecao.pasta, cartas: cartas, logo: colecao.logo, logoAsset: colecao.logoAsset, ano: colecao.ano, totalCartas: colecao.totalCartas); carregandoColecao = false; });
     } catch (e) { if (mounted) setState(() { carregandoColecao = false; erroMsg = 'Erro ao abrir coleção: $e'; }); }
   }
   String _arquivoDaCarta(Map<String, dynamic>? dados) {
