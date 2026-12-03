@@ -78,6 +78,25 @@ jobs:
       - name: Run Flutter tests
         run: flutter test
 
+      - name: Configurar espelhos Maven para todos os projetos Gradle
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/00-maven-central-mirrors.gradle" <<'GRADLE'
+          allprojects {
+              repositories {
+                  maven {
+                      name = "Google Maven Central EU mirror"
+                      url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2/")
+                  }
+                  maven {
+                      name = "Google Maven Central mirror"
+                      url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          GRADLE
+
       - name: Build APK (retry on Maven rate limits)
         shell: bash
         run: |
