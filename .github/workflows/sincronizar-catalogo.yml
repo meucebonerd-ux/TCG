@@ -64,7 +64,10 @@ jobs:
             }
           }
           console.log('Catálogo validado:', items.length, 'coleções.');
-          const semArquivo = items.filter(x => !x.arquivo || !fs.existsSync('assets/images/logos/' + x.arquivo));\n          if (semArquivo.length) throw new Error('Logos ausentes: ' + semArquivo.map(x => x.id + ' ' + x.nome).join(', '));\n          if (items.filter(x => x.arquivo?.endsWith('.svg')).length < 21) throw new Error('Os logos SVG ainda não foram sincronizados.');\n          console.log('Com logo:', items.filter(x => x.arquivo).length);
+          const semArquivo = items.filter(x => !x.arquivo || !fs.existsSync('assets/images/logos/' + x.arquivo));
+          if (semArquivo.length) throw new Error('Logos ausentes: ' + semArquivo.map(x => x.id + ' ' + x.nome).join(', '));
+          if (items.filter(x => x.arquivo?.endsWith('.svg')).length < 21) throw new Error('Os logos SVG ainda não foram sincronizados.');
+          console.log('Com logo:', items.filter(x => x.arquivo).length);
           console.log('Com data:', items.filter(x => x.releaseDate).length);
           NODE
 
