@@ -27,7 +27,7 @@ Map<String, Map<String, dynamic>> _decodificarIndiceCartas(List<String> fontes) 
         final nome = (dados['name'] ?? '').toString().trim();
         final identificador = slug.isNotEmpty ? slug : (arquivo.isNotEmpty ? arquivo : nome);
         if (id == null || id.isEmpty || identificador.isEmpty) continue;
-        final chave = '$id|'${identificador.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim()}';
+        final chave = '$id|${identificador.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim()}';
         resultado.putIfAbsent(chave, () => dados);
       }
     } catch (_) {}
@@ -378,7 +378,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
             final data = DateTime.tryParse((item['releaseDate'] ?? item['dataLancamento'] ?? '').toString());
             if (data != null) datasCatalogo[id] = data;
             final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
-            final match = RegExp(r'(?:19|20)\\d{2}').firstMatch(anoRaw?.toString() ?? '');
+            final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
             if (match != null) anosCatalogo[id] = match.group(0)!;
             final total = int.tryParse((item['totalCartas'] ?? item['cardCount'] ?? '').toString());
             if (total != null && total > 0) totaisCatalogo[id] = total;
