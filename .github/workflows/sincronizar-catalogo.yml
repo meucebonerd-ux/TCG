@@ -2,6 +2,11 @@ name: Sincronizar ordem e logos das coleções
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "scripts/sincronizar-catalogo-colecoes.mjs"
+      - ".github/workflows/sincronizar-catalogo.yml"
 
 permissions:
   contents: write
