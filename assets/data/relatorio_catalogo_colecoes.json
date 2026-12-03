@@ -1,0 +1,36 @@
+{
+  "total": 362,
+  "comDataDeLancamento": 362,
+  "semData": 0,
+  "comLogo": 341,
+  "semLogo": 21,
+  "logosBaixadosNestaExecucao": 341,
+  "logosSemFonte": 0,
+  "falhasDownload": 21,
+  "primeiro": {
+    "id": "111247",
+    "nome": "Delta Reign",
+    "pagina": "https://www.tcgcollector.com/sets/111247/delta-reign",
+    "slug": "delta-reign",
+    "releaseDate": "2026-11-06",
+    "ano": "2026",
+    "series": null,
+    "logoUrl": "https://static.tcgcollector.com/content/images/39/86/69/3986699d5c94753694643ae3b7710bde163cac63c2255c331a29657d8f14688e.webp",
+    "arquivo": "111247.webp",
+    "ordem": 1
+  },
+  "ultimo": {
+    "id": "111260",
+    "nome": "Flowing Fists",
+    "pagina": "https://www.tcgcollector.com/sets/111260/flowing-fists",
+    "slug": "flowing-fists",
+    "releaseDate": "2027-02-05",
+    "ano": "2027",
+    "series": null,
+    "logoUrl": "https://static.tcgcollector.com/content/images/f3/ce/ee/f3ceee3f851a710b52f305fa8409a27210dfeccd3823963533bcf338b924bf9b.webp",
+    "arquivo": "111260.webp",
+    "ordem": 362
+  },
+  "saidaCatalogo": "assets/data/catalogo_colecoes.json",
+  "saidaRuntime": "/tmp/tcg-logos/catalogo.json"
+}
