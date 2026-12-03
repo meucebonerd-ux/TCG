@@ -105,13 +105,17 @@ function parseListing(html) {
 function imageExtension(url, bytes) {
   const pathname = new URL(url).pathname.toLowerCase();
   const ext = path.extname(pathname);
-  if (ext === '.svg') {\n    const svg = bytes.subarray(0, Math.min(bytes.length, 4096)).toString('utf8');\n    if (!/<svg[\\s>]/i.test(svg)) throw new Error('SVG inválido');\n    return '.svg';\n  }\n  if (['.webp','.png','.jpg','.jpeg'].includes(ext)) return ext;
+  if (ext === '.svg') {
+    const svg = bytes.subarray(0, Math.min(bytes.length, 4096)).toString('utf8');
+    if (!/<svg[\s>]/i.test(svg)) throw new Error('SVG inválido');
+    return '.svg';
+  }
+  if (['.webp','.png','.jpg','.jpeg'].includes(ext)) return ext;
   if (bytes.subarray(0, 4).toString() === 'RIFF') return '.webp';
   if (bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return '.png';
   if (bytes.subarray(0, 3).toString('hex') === 'ffd8ff') return '.jpg';
   throw new Error('Formato de logo desconhecido');
 }
-
 async function downloadLogo(url, destination) {
   let last;
   for (let attempt = 1; attempt <= 5; attempt++) {
