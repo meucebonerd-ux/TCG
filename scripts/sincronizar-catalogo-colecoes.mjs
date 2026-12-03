@@ -162,10 +162,26 @@ async function main() {
     };
   });
 
+  // Coleções ainda não lançadas ficam depois de todas as coleções já lançadas.
+  // Entre lançamentos futuros, manter a data mais próxima primeiro; sem data ficam no final.
+  const today = new Date().toISOString().slice(0, 10);
   records.sort((a, b) => {
-    if (a.releaseDate && b.releaseDate) return b.releaseDate.localeCompare(a.releaseDate) || a._originalIndex - b._originalIndex;
-    if (a.releaseDate) return -1;
-    if (b.releaseDate) return 1;
+    const aFuture = a.releaseDate && a.releaseDate > today;
+    const bFuture = b.releaseDate && b.releaseDate > today;
+    const aKnown = Boolean(a.releaseDate);
+    const bKnown = Boolean(b.releaseDate);
+    if (aKnown && bKnown && !aFuture && !bFuture) {
+      return b.releaseDate.localeCompare(a.releaseDate) || a._originalIndex - b._originalIndex;
+    }
+    if (aKnown && !aFuture && (!bKnown || bFuture)) return -1;
+    if (bKnown && !bFuture && (!aKnown || aFuture)) return 1;
+    if (aFuture && bFuture) {
+      return a.releaseDate.localeCompare(b.releaseDate) || a._originalIndex - b._originalIndex;
+    }
+    if (aFuture && !bKnown) return -1;
+    if (bFuture && !aKnown) return 1;
+    if (aKnown && !bKnown) return -1;
+    if (bKnown && !aKnown) return 1;
     return a._originalIndex - b._originalIndex;
   });
 
