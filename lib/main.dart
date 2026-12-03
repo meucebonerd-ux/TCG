@@ -54,10 +54,11 @@ class Colecao {
   final Directory pasta;
   final List<Carta> cartas;
   final File? logo;
+  final String? logoAsset;
   final String? ano;
   final int totalCartas;
 
-  const Colecao({required this.nome, required this.pasta, required this.cartas, this.logo, this.ano, this.totalCartas = 0});
+  const Colecao({required this.nome, required this.pasta, required this.cartas, this.logo, this.logoAsset, this.ano, this.totalCartas = 0});
 }
 
 class ColecoesScreen extends StatefulWidget {
@@ -168,17 +169,26 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       if (raiz == null) throw Exception('Pasta "tcg fisico" não encontrada dentro de /sdcard/meuapp.');
       final pastaLogos = Directory('/sdcard/meuapp/logos');
       final arquivosLogo = <String, String>{};
+      final arquivosLogoAsset = <String, String>{};
       final ordemCatalogo = <String, int>{};
       final anosCatalogo = <String, String>{};
       final arquivoCatalogo = File('${pastaLogos.path}/catalogo.json');
+      dynamic dadosCatalogo;
       if (await arquivoCatalogo.exists()) {
-        final dados = jsonDecode(await arquivoCatalogo.readAsString());
+        dadosCatalogo = jsonDecode(await arquivoCatalogo.readAsString());
+      } else {
+        try { dadosCatalogo = jsonDecode(await rootBundle.loadString('assets/data/catalogo_colecoes.json')); } catch (_) { dadosCatalogo = const <dynamic>[]; }
+      }
+      if (dadosCatalogo is List) {
+        final dados = dadosCatalogo;
         if (dados is List) for (var i = 0; i < dados.length; i++) {
           final item = dados[i];
           if (item is Map) {
             final id = item['id']?.toString(); final nomeArquivo = item['arquivo']?.toString();
             if (id != null && id.isNotEmpty && nomeArquivo != null) {
-              arquivosLogo[id] = nomeArquivo; ordemCatalogo[id] = i;
+              arquivosLogo[id] = nomeArquivo;
+              arquivosLogoAsset[id] = 'assets/images/logos/$nomeArquivo';
+              ordemCatalogo[id] = (item['ordem'] is num) ? (item['ordem'] as num).toInt() : i;
               final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
               final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
               if (match != null) anosCatalogo[id] = match.group(0)!;
@@ -206,6 +216,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
           pasta: pasta,
           cartas: const <Carta>[],
           logo: logo != null && await logo.exists() ? logo : null,
+          logoAsset: arquivosLogoAsset[id],
           ano: anosCatalogo[id] ?? RegExp(r'(?:19|20)\d{2}').firstMatch(_nomePasta(pasta))?.group(0),
           totalCartas: totalIndice,
         ));
@@ -544,7 +555,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                   ListView.separated(itemCount: resultados.length, separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final item = resultados[index]; final id = item.nome.split('_').first;
-                      return ListTile(leading: SizedBox(width: 52, height: 52, child: item.logo != null ? Image.file(item.logo!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined)) : const Icon(Icons.collections_outlined)),
+                      return ListTile(leading: SizedBox(width: 52, height: 52, child: item.logo != null ? Image.file(item.logo!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined)) : item.logoAsset != null ? Image.asset(item.logoAsset!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined)) : const Icon(Icons.collections_outlined)),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
                         subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
@@ -1293,10 +1304,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                         ? Image.file(
                                             item.logo!,
                                             fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) =>
-                                                const Icon(Icons.collections_outlined, size: 42),
+                                            errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined, size: 42),
                                           )
-                                        : const Icon(Icons.collections_outlined, size: 42),
+                                        : item.logoAsset != null
+                                            ? Image.asset(
+                                                item.logoAsset!,
+                                                fit: BoxFit.contain,
+                                                errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined, size: 42),
+                                              )
+                                            : const Icon(Icons.collections_outlined, size: 42),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
