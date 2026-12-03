@@ -1,3 +1,4 @@
+// Mantém logos vetoriais SVG para renderização offline pelo flutter_svg.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GhostClient } from 'ghostfetch';
