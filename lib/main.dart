@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -81,10 +82,11 @@ class Colecao {
   final Directory pasta;
   final List<Carta> cartas;
   final File? logo;
+  final String? logoAsset;
   final String? ano;
   final int totalCartas;
 
-  const Colecao({required this.nome, required this.pasta, required this.cartas, this.logo, this.ano, this.totalCartas = 0});
+  const Colecao({required this.nome, required this.pasta, required this.cartas, this.logo, this.logoAsset, this.ano, this.totalCartas = 0});
 }
 
 class ColecoesScreen extends StatefulWidget {
@@ -105,6 +107,25 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   String filtroCategoria = 'Todas';
   final ScrollController _catalogoScrollController = ScrollController();
   double _catalogoScrollOffset = 0;
+
+
+  Widget _imagemLogo(Colecao item) {
+    const fallback = Icon(Icons.collections_outlined, size: 42);
+    if (item.logo != null) {
+      if (item.logo!.path.toLowerCase().endsWith('.svg')) {
+        return SvgPicture.file(item.logo!, fit: BoxFit.contain);
+      }
+      return Image.file(item.logo!, fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => fallback);
+    }
+    final asset = item.logoAsset;
+    if (asset == null || asset.isEmpty) return fallback;
+    if (asset.toLowerCase().endsWith('.svg')) {
+      return SvgPicture.asset(asset, fit: BoxFit.contain);
+    }
+    return Image.asset(asset, fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => fallback);
+  }
 
   void _restaurarPosicaoCatalogo() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -359,32 +380,63 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final raiz = await CollectionImportService.resolveCollectionRoot(appRoot: pastaBase);
       final pastaLogos = Directory('/sdcard/meuapp/logos');
       final arquivosLogo = <String, String>{};
+      final assetsLogo = <String, String>{};
       final ordemCatalogo = <String, int>{};
       final datasCatalogo = <String, DateTime>{};
       final anosCatalogo = <String, String>{};
       final totaisCatalogo = <String, int>{};
       final arquivoCatalogo = File('${pastaLogos.path}/catalogo.json');
+      final registrosCatalogo = <String, Map<String, dynamic>>{};
 
-      if (await arquivoCatalogo.exists()) {
-        final dados = jsonDecode(await arquivoCatalogo.readAsString());
-        if (dados is List) {
-          for (var i = 0; i < dados.length; i++) {
-            final item = dados[i];
-            if (item is! Map) continue;
-            final id = item['id']?.toString();
-            if (id == null || id.isEmpty) continue;
-            final nomeArquivo = item['arquivo']?.toString();
-            if (nomeArquivo != null && nomeArquivo.isNotEmpty) arquivosLogo[id] = nomeArquivo;
-            ordemCatalogo[id] = i;
-            final data = DateTime.tryParse((item['releaseDate'] ?? item['dataLancamento'] ?? '').toString());
-            if (data != null) datasCatalogo[id] = data;
-            final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
-            final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
-            if (match != null) anosCatalogo[id] = match.group(0)!;
-            final total = int.tryParse((item['totalCartas'] ?? item['cardCount'] ?? '').toString());
-            if (total != null && total > 0) totaisCatalogo[id] = total;
-          }
+      void incorporarCatalogo(dynamic dados) {
+        if (dados is! List) return;
+        for (final item in dados) {
+          if (item is! Map) continue;
+          final registro = Map<String, dynamic>.from(item);
+          final id = registro['id']?.toString();
+          if (id == null || id.isEmpty) continue;
+          registrosCatalogo[id] = <String, dynamic>{
+            ...?registrosCatalogo[id],
+            ...registro,
+          };
         }
+      }
+
+      // O catálogo leve empacotado no APK garante ordem e logos offline.
+      try {
+        incorporarCatalogo(jsonDecode(
+          await rootBundle.loadString('assets/data/catalogo_colecoes.json'),
+        ));
+      } catch (erro) {
+        debugPrint('Catálogo de coleções do APK indisponível: $erro');
+      }
+      // O catálogo externo pode sobrescrever datas/logos personalizados.
+      if (await arquivoCatalogo.exists()) {
+        try {
+          incorporarCatalogo(jsonDecode(await arquivoCatalogo.readAsString()));
+        } catch (erro) {
+          debugPrint('Catálogo externo de coleções inválido: $erro');
+        }
+      }
+
+      var indiceCatalogo = 0;
+      for (final item in registrosCatalogo.values) {
+        final id = item['id']?.toString();
+        if (id == null || id.isEmpty) continue;
+        final nomeArquivo = item['arquivo']?.toString().trim();
+        if (nomeArquivo != null && nomeArquivo.isNotEmpty && nomeArquivo != 'null') {
+          arquivosLogo[id] = nomeArquivo;
+          assetsLogo[id] = 'assets/images/logos/$nomeArquivo';
+        }
+        ordemCatalogo[id] = int.tryParse((item['ordem'] ?? '').toString()) ?? indiceCatalogo;
+        final data = DateTime.tryParse((item['releaseDate'] ?? item['dataLancamento'] ?? '').toString());
+        if (data != null) datasCatalogo[id] = data;
+        final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
+        final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
+        if (match != null) anosCatalogo[id] = match.group(0)!;
+        final total = int.tryParse((item['totalCartas'] ?? item['cardCount'] ?? '').toString());
+        if (total != null && total > 0) totaisCatalogo[id] = total;
+        indiceCatalogo++;
       }
 
       String idDaPasta(Directory pasta) {
@@ -400,12 +452,24 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       await for (final item in raiz.list(followLinks: false)) {
         if (item is Directory) pastas.add(item);
       }
+      final agora = DateTime.now();
+      final hoje = DateTime(agora.year, agora.month, agora.day);
       pastas.sort((a, b) {
         final idA = idDaPasta(a), idB = idDaPasta(b);
         final dataA = datasCatalogo[idA], dataB = datasCatalogo[idB];
-        if (dataA != null && dataB != null) return dataB.compareTo(dataA);
-        if (dataA != null) return -1;
-        if (dataB != null) return 1;
+        final futuraA = dataA != null && dataA.isAfter(hoje);
+        final futuraB = dataB != null && dataB.isAfter(hoje);
+        if (dataA != null && dataB != null) {
+          if (futuraA != futuraB) return futuraA ? 1 : -1;
+          final comparacaoData = futuraA
+              ? dataA.compareTo(dataB)
+              : dataB.compareTo(dataA);
+          if (comparacaoData != 0) return comparacaoData;
+        } else if (dataA != null) {
+          return -1;
+        } else if (dataB != null) {
+          return 1;
+        }
         final ordemA = ordemCatalogo[idA] ?? 999999;
         final ordemB = ordemCatalogo[idB] ?? 999999;
         if (ordemA != ordemB) return ordemA.compareTo(ordemB);
@@ -439,6 +503,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
           pasta: pasta,
           cartas: const <Carta>[],
           logo: logo,
+          logoAsset: assetsLogo[id],
           ano: anosCatalogo[id] ?? RegExp(r'(?:19|20)\\d{2}').firstMatch(_nomePasta(pasta))?.group(0),
           totalCartas: totaisCatalogo[id] ?? 0,
         ));
@@ -477,7 +542,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
               final total = quantidades[id] ?? item.totalCartas;
               return Colecao(
                 nome: item.nome, pasta: item.pasta, cartas: item.cartas,
-                logo: item.logo, ano: item.ano, totalCartas: total,
+                logo: item.logo, logoAsset: item.logoAsset, ano: item.ano, totalCartas: total,
               );
             }).toList();
           });
@@ -597,7 +662,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     try {
       final cartas = await _carregarCartasDaColecao(colecao);
       if (!mounted) return;
-      setState(() { colecaoSelecionada = Colecao(nome: colecao.nome, pasta: colecao.pasta, cartas: cartas, logo: colecao.logo, ano: colecao.ano, totalCartas: colecao.totalCartas); carregandoColecao = false; });
+      setState(() { colecaoSelecionada = Colecao(nome: colecao.nome, pasta: colecao.pasta, cartas: cartas, logo: colecao.logo, logoAsset: colecao.logoAsset, ano: colecao.ano, totalCartas: colecao.totalCartas); carregandoColecao = false; });
     } catch (e) { if (mounted) setState(() { carregandoColecao = false; erroMsg = 'Erro ao abrir coleção: $e'; }); }
   }
   String _arquivoDaCarta(Map<String, dynamic>? dados) {
@@ -791,7 +856,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                   ListView.separated(itemCount: resultados.length, separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final item = resultados[index]; final id = item.nome.split('_').first;
-                      return ListTile(leading: SizedBox(width: 52, height: 52, child: item.logo != null ? Image.file(item.logo!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined)) : const Icon(Icons.collections_outlined)),
+                      return ListTile(leading: SizedBox(width: 52, height: 52, child: _imagemLogo(item)),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
                         subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
@@ -1586,14 +1651,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                   child: Column(
                                     children: [
                                       Expanded(
-                                        child: item.logo != null
-                                            ? Image.file(
-                                                item.logo!,
-                                                fit: BoxFit.contain,
-                                                errorBuilder: (_, __, ___) =>
-                                                    const Icon(Icons.collections_outlined, size: 42),
-                                              )
-                                            : const Icon(Icons.collections_outlined, size: 42),
+                                        child: _imagemLogo(item),
                                       ),
                                   const SizedBox(height: 6),
                                   Text(
