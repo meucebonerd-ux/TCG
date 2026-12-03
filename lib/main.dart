@@ -61,6 +61,13 @@ class Colecao {
   const Colecao({required this.nome, required this.pasta, required this.cartas, this.logo, this.logoAsset, this.ano, this.totalCartas = 0});
 }
 
+String _monogramaColecao(String nome) {
+  final limpo = nome.replaceFirst(RegExp(r'^\d+_'), '').replaceAll('_', ' ').trim();
+  final partes = limpo.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (partes.isEmpty) return 'TCG';
+  return partes.take(2).map((p) => p.substring(0, 1).toUpperCase()).join();
+}
+
 class ColecoesScreen extends StatefulWidget {
   const ColecoesScreen({super.key});
 
@@ -558,7 +565,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                   ListView.separated(itemCount: resultados.length, separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final item = resultados[index]; final id = item.nome.split('_').first;
-                      return ListTile(leading: SizedBox(width: 52, height: 52, child: item.logo != null ? Image.file(item.logo!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined)) : item.logoAsset != null ? Image.asset(item.logoAsset!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined)) : const Icon(Icons.collections_outlined)),
+                      return ListTile(leading: SizedBox(width: 52, height: 52, child: item.logo != null ? Image.file(item.logo!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => CircleAvatar(radius: 24, child: Text(_monogramaColecao(item.nome)))) : item.logoAsset != null ? Image.asset(item.logoAsset!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => CircleAvatar(radius: 24, child: Text(_monogramaColecao(item.nome)))) : CircleAvatar(radius: 24, child: Text(_monogramaColecao(item.nome)))),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
                         subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
@@ -1307,7 +1314,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                         ? Image.file(
                                             item.logo!,
                                             fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined, size: 42),
+                                            errorBuilder: (_, __, ___) => CircleAvatar(radius: 28, child: Text(_monogramaColecao(item.nome))),
                                           )
                                         : item.logoAsset != null
                                             ? Image.asset(
@@ -1315,7 +1322,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                                 fit: BoxFit.contain,
                                                 errorBuilder: (_, __, ___) => const Icon(Icons.collections_outlined, size: 42),
                                               )
-                                            : const Icon(Icons.collections_outlined, size: 42),
+                                            : CircleAvatar(radius: 28, child: Text(_monogramaColecao(item.nome))),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
