@@ -12,6 +12,29 @@ import 'screens/limitless_tournaments_screen.dart';
 const String raizColecoes = '/sdcard/meuapp/tcg físico';
 const Set<String> extensoesImagem = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
 
+Map<String, Map<String, dynamic>> _decodificarIndiceCartas(List<String> fontes) {
+  final resultado = <String, Map<String, dynamic>>{};
+  for (final conteudo in fontes) {
+    try {
+      final json = jsonDecode(conteudo);
+      if (json is! Map || json['cards'] is! List) continue;
+      for (final item in json['cards']) {
+        if (item is! Map) continue;
+        final dados = Map<String, dynamic>.from(item);
+        final id = dados['collectionId']?.toString();
+        final arquivo = (dados['file'] ?? (dados['files'] is List && (dados['files'] as List).isNotEmpty ? (dados['files'] as List).first : '')).toString();
+        final slug = (dados['slug'] ?? '').toString().trim();
+        final nome = (dados['name'] ?? '').toString().trim();
+        final identificador = slug.isNotEmpty ? slug : (arquivo.isNotEmpty ? arquivo : nome);
+        if (id == null || id.isEmpty || identificador.isEmpty) continue;
+        final chave = '$id|'${identificador.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim()}';
+        resultado.putIfAbsent(chave, () => dados);
+      }
+    } catch (_) {}
+  }
+  return resultado;
+}
+
 final ValueNotifier<bool> modoEscuroGlobal = ValueNotifier<bool>(false);
 
 Future<void> main() async {
@@ -329,6 +352,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (mounted) setState(() { erroMsg = 'Permissão de acesso aos arquivos não concedida.'; carregando = false; });
         return;
       }
+
       final pastaBase = Directory('/sdcard/meuapp');
       if (!await pastaBase.exists()) throw Exception('Pasta /sdcard/meuapp não encontrada.');
       final raiz = await CollectionImportService.resolveCollectionRoot(appRoot: pastaBase);
@@ -337,74 +361,46 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final ordemCatalogo = <String, int>{};
       final datasCatalogo = <String, DateTime>{};
       final anosCatalogo = <String, String>{};
+      final totaisCatalogo = <String, int>{};
       final arquivoCatalogo = File('${pastaLogos.path}/catalogo.json');
+
       if (await arquivoCatalogo.exists()) {
         final dados = jsonDecode(await arquivoCatalogo.readAsString());
-        if (dados is List) for (var i = 0; i < dados.length; i++) {
-          final item = dados[i];
-          if (item is Map) {
-            final id = item['id']?.toString(); final nomeArquivo = item['arquivo']?.toString();
-            if (id != null && id.isNotEmpty) {
-              if (nomeArquivo != null && nomeArquivo.isNotEmpty) arquivosLogo[id] = nomeArquivo;
-              ordemCatalogo[id] = i;
-              final dataRaw = item['releaseDate'] ?? item['dataLancamento'];
-              final dataLancamento = DateTime.tryParse(dataRaw?.toString() ?? '');
-              if (dataLancamento != null) datasCatalogo[id] = dataLancamento;
-              final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
-              final match = RegExp(r'(?:19|20)\d{2}').firstMatch(anoRaw?.toString() ?? '');
-              if (match != null) anosCatalogo[id] = match.group(0)!;
-            }
+        if (dados is List) {
+          for (var i = 0; i < dados.length; i++) {
+            final item = dados[i];
+            if (item is! Map) continue;
+            final id = item['id']?.toString();
+            if (id == null || id.isEmpty) continue;
+            final nomeArquivo = item['arquivo']?.toString();
+            if (nomeArquivo != null && nomeArquivo.isNotEmpty) arquivosLogo[id] = nomeArquivo;
+            ordemCatalogo[id] = i;
+            final data = DateTime.tryParse((item['releaseDate'] ?? item['dataLancamento'] ?? '').toString());
+            if (data != null) datasCatalogo[id] = data;
+            final anoRaw = item['ano'] ?? item['year'] ?? item['releaseYear'] ?? item['releaseDate'];
+            final match = RegExp(r'(?:19|20)\\d{2}').firstMatch(anoRaw?.toString() ?? '');
+            if (match != null) anosCatalogo[id] = match.group(0)!;
+            final total = int.tryParse((item['totalCartas'] ?? item['cardCount'] ?? '').toString());
+            if (total != null && total > 0) totaisCatalogo[id] = total;
           }
         }
       }
-      String idDaPasta(Directory pasta) { final nome = _nomePasta(pasta); final p = nome.indexOf('_'); return p > 0 ? nome.substring(0, p) : nome; }
+
+      String idDaPasta(Directory pasta) {
+        final nome = _nomePasta(pasta);
+        final separador = nome.indexOf('_');
+        return separador > 0 ? nome.substring(0, separador) : nome;
+      }
+
+      // A tela inicial precisa apenas dos nomes das pastas e do catálogo leve.
+      // Não percorre centenas de milhares de imagens nem decodifica o índice
+      // completo de cartas antes de exibir a grade.
       final pastas = <Directory>[];
-      await for (final item in raiz.list(followLinks: false)) { if (item is Directory) pastas.add(item); }
-
-      // A data pode estar nos metadados da própria coleção, mesmo quando ela
-      // foi copiada manualmente e ainda não possui entrada no catálogo de logos.
-      for (final pasta in pastas) {
-        final id = idDaPasta(pasta);
-        if (datasCatalogo.containsKey(id)) continue;
-        final metadataFiles = <File>[];
-        for (final filename in ['collection.json', 'dados_cartas.json']) {
-          final file = File('${pasta.path}/$filename');
-          if (await file.exists()) metadataFiles.add(file);
-        }
-        await for (final entity in pasta.list(followLinks: false)) {
-          if (entity is File) {
-            final filename = entity.uri.pathSegments.last.toLowerCase();
-            if (filename.startsWith('metadata_') && filename.endsWith('.json')) {
-              metadataFiles.add(entity);
-            }
-          }
-        }
-        for (final file in metadataFiles) {
-          try {
-            final metadata = jsonDecode(await file.readAsString());
-            if (metadata is! Map) continue;
-            final set = metadata['set'] is Map
-                ? Map<String, dynamic>.from(metadata['set'] as Map)
-                : <String, dynamic>{};
-            final rawDate = metadata['releaseDate'] ??
-                metadata['dataLancamento'] ??
-                metadata['release_date'] ??
-                set['releaseDate'] ??
-                set['dataLancamento'] ??
-                set['release_date'];
-            final date = DateTime.tryParse(rawDate?.toString() ?? '');
-            if (date != null) {
-              datasCatalogo[id] = date;
-              break;
-            }
-          } catch (e) {
-            debugPrint('Data de lançamento inválida em ${file.path}: $e');
-          }
-        }
+      await for (final item in raiz.list(followLinks: false)) {
+        if (item is Directory) pastas.add(item);
       }
-
-      pastas.sort((x, y) {
-        final idA = idDaPasta(x), idB = idDaPasta(y);
+      pastas.sort((a, b) {
+        final idA = idDaPasta(a), idB = idDaPasta(b);
         final dataA = datasCatalogo[idA], dataB = datasCatalogo[idB];
         if (dataA != null && dataB != null) return dataB.compareTo(dataA);
         if (dataA != null) return -1;
@@ -412,85 +408,94 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         final ordemA = ordemCatalogo[idA] ?? 999999;
         final ordemB = ordemCatalogo[idB] ?? 999999;
         if (ordemA != ordemB) return ordemA.compareTo(ordemB);
-        return _nomePasta(x).toLowerCase().compareTo(_nomePasta(y).toLowerCase());
+        return _nomePasta(a).toLowerCase().compareTo(_nomePasta(b).toLowerCase());
       });
+
       _indiceCartasCache = null;
       _cartasPorColecao.clear();
       _cartasBuscaGlobalCache = null;
-      // Importa os metadados de pastas que o usuário colocou manualmente
-      // em /sdcard/meuapp/tcg físico, sem exigir nova cópia pelo botão.
-      final indiceCompartilhado = File('/sdcard/meuapp/dados_cartas.json');
-      for (final pasta in pastas) {
-        try {
-          await CollectionImportService.registerExistingDirectoryMetadata(
-            source: pasta,
-            sharedIndex: indiceCompartilhado,
-          );
-        } catch (e) {
-          debugPrint('Não foi possível sincronizar metadados de ${_nomePasta(pasta)}: $e');
-        }
-      }
-      final indice = await _carregarIndiceCartas();
-      final quantidades = <String, int>{};
-      for (final chave in indice.keys) { final p = chave.indexOf('|'); if (p > 0) { final id = chave.substring(0, p); quantidades[id] = (quantidades[id] ?? 0) + 1; } }
       final resultado = <Colecao>[];
       for (final pasta in pastas) {
         final id = idDaPasta(pasta);
         final logoNome = arquivosLogo[id];
-        File? logo = logoNome == null ? null : File(pastaLogos.path + '/' + logoNome);
-        if (logo == null || !await logo.exists()) {
+        File? logo;
+        if (logoNome != null && logoNome.isNotEmpty) {
+          final candidata = File('${pastaLogos.path}/$logoNome');
+          if (await candidata.exists()) logo = candidata;
+        }
+        // Compatibilidade com logos locais antigos, sem varredura recursiva.
+        if (logo == null) {
           for (final nomeLogo in const [
-            'logo.png', 'logo.webp', 'logo.jpg',
-            'collection_logo.png', 'set-logo.png', 'symbol.png', 'set.png',
+            'logo.png', 'logo.webp', 'logo.jpg', 'collection_logo.png',
+            'set-logo.png', 'symbol.png', 'set.png',
           ]) {
             final candidata = File('${pasta.path}/$nomeLogo');
-            if (await candidata.exists()) {
-              logo = candidata;
-              break;
-            }
+            if (await candidata.exists()) { logo = candidata; break; }
           }
         }
-        if (logo == null || !await logo.exists()) {
-          await for (final entity in pasta.list(recursive: true, followLinks: false)) {
-            if (entity is! File) continue;
-            final filename = entity.uri.pathSegments.last.toLowerCase();
-            final isImage = extensoesImagem.any(filename.endsWith);
-            if (isImage && (filename.contains('logo') || filename.contains('symbol'))) {
-              logo = entity;
-              break;
-            }
-          }
-        }
-        var totalIndice = quantidades[id] ?? 0;
-        // Quando o JSON não tem os metadados de uma coleção, conta as imagens locais.
-        if (totalIndice == 0) totalIndice = await _contarImagensDaColecao(pasta);
         resultado.add(Colecao(
           nome: _nomePasta(pasta),
           pasta: pasta,
           cartas: const <Carta>[],
-          logo: logo != null && await logo.exists() ? logo : null,
-          ano: anosCatalogo[id] ?? RegExp(r'(?:19|20)\d{2}').firstMatch(_nomePasta(pasta))?.group(0),
-          totalCartas: totalIndice,
+          logo: logo,
+          ano: anosCatalogo[id] ?? RegExp(r'(?:19|20)\\d{2}').firstMatch(_nomePasta(pasta))?.group(0),
+          totalCartas: totaisCatalogo[id] ?? 0,
         ));
       }
+
       if (!mounted) return;
-      setState(() { colecoes = resultado; colecaoSelecionada = null; _cartasPorColecao.clear(); _cartasBuscaGlobalCache = null; _indiceCartasCache = null; carregando = false; });
+      setState(() {
+        colecoes = resultado;
+        colecaoSelecionada = null;
+        _cartasPorColecao.clear();
+        _cartasBuscaGlobalCache = null;
+        _indiceCartasCache = null;
+        carregando = false;
+      });
+
+      // A contagem e o índice completo são preparados depois da primeira
+      // renderização. Assim a abertura do app não espera a leitura de todos
+      // os arquivos e metadados de todas as coleções.
       _preparacaoBuscaGlobal = null;
-      unawaited(Future<void>.delayed(const Duration(milliseconds: 100), () {
-        if (!mounted) return Future<void>.value();
-        return _prepararCacheBuscaGlobal().catchError((Object erro) {
-          _preparacaoBuscaGlobal = null;
-          debugPrint('Pré-carregamento da busca global falhou: $erro');
-        });
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 250), () async {
+        if (!mounted) return;
+        try {
+          final indice = await _carregarIndiceCartas();
+          final quantidades = <String, int>{};
+          for (final chave in indice.keys) {
+            final separador = chave.indexOf('|');
+            if (separador > 0) {
+              final id = chave.substring(0, separador);
+              quantidades[id] = (quantidades[id] ?? 0) + 1;
+            }
+          }
+          if (!mounted) return;
+          setState(() {
+            colecoes = colecoes.map((item) {
+              final id = item.nome.split('_').first;
+              final total = quantidades[id] ?? item.totalCartas;
+              return Colecao(
+                nome: item.nome, pasta: item.pasta, cartas: item.cartas,
+                logo: item.logo, ano: item.ano, totalCartas: total,
+              );
+            }).toList();
+          });
+          _prepararCacheBuscaGlobal().catchError((Object erro) {
+            _preparacaoBuscaGlobal = null;
+            debugPrint('Pré-carregamento da busca global falhou: $erro');
+          });
+        } catch (erro) {
+          debugPrint('Atualização em segundo plano do catálogo falhou: $erro');
+        }
       }));
-    } catch (e) { if (mounted) setState(() { erroMsg = 'Erro ao carregar coleções: $e'; carregando = false; }); }
+    } catch (e) {
+      if (mounted) setState(() { erroMsg = 'Erro ao carregar coleções: $e'; carregando = false; });
+    }
   }
 
   Future<Map<String, Map<String, dynamic>>> _carregarIndiceCartas() async {
     if (_indiceCartasCache != null) return _indiceCartasCache!;
 
-    // O crawler original grava o índice completo neste caminho compartilhado.
-    // O asset embarcado continua como fallback e complemento.
     final fontes = <String>[];
     final arquivoExterno = File('/sdcard/meuapp/dados_cartas.json');
     if (await arquivoExterno.exists()) {
@@ -498,28 +503,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
     fontes.add(await rootBundle.loadString('assets/data/dados_cartas.json'));
 
-    final resultado = <String, Map<String, dynamic>>{};
-    for (final conteudo in fontes) {
-      try {
-        final json = jsonDecode(conteudo);
-        if (json is! Map || json['cards'] is! List) continue;
-        for (final item in json['cards']) {
-          if (item is! Map) continue;
-          final dados = Map<String, dynamic>.from(item);
-          final id = dados['collectionId']?.toString();
-          final arquivo = _arquivoDaCarta(dados);
-          final slug = _texto(dados, 'slug').trim();
-          final nome = _texto(dados, 'name').trim();
-          final identificador = slug.isNotEmpty ? slug : (arquivo.isNotEmpty ? arquivo : nome);
-          if (id == null || id.isEmpty || identificador.isEmpty) continue;
-          final chave = '$id|${_normalizarChave(identificador)}';
-          // O JSON externo tem prioridade; o asset preenche apenas ausências.
-          resultado.putIfAbsent(chave, () => dados);
-        }
-      } catch (e) {
-        debugPrint('Falha ao ler uma fonte do índice de cartas: $e');
-      }
-    }
+    // JSON grande é decodificado em isolate para não bloquear a interface.
+    final resultado = await compute(_decodificarIndiceCartas, fontes);
     _indiceCartasCache = resultado;
     debugPrint('Índice de cartas carregado: ${resultado.length} registros.');
     return resultado;
