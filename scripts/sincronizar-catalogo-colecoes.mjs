@@ -7,7 +7,7 @@ const SOURCE = 'https://www.tcgcollector.com/sets/intl';
 const INPUT = 'tcgcollector_362_ids.txt';
 const DATA_OUT = 'assets/data/catalogo_colecoes.json';
 const LOGO_OUT = 'assets/images/logos';
-const RUNTIME_LOGOS = process.env.RUNTIME_LOGOS || '/sdcard/meuapp/logos';
+const RUNTIME_LOGOS = process.env.RUNTIME_LOGOS || (process.platform === 'android' ? '/sdcard/meuapp/logos' : null);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 let client = new GhostClient({ browser: 'Chrome_131', timeout: 90000 });
@@ -89,15 +89,15 @@ function parseListing(html) {
     }
     const logo = imageUrl($, node, SOURCE);
     const old = found.get(id);
-    if (!old || (!old.logoUrl && logo) || (!old.releaseDate && releaseDate)) {
-      found.set(id, {
-        id, nome: name || old?.nome || match[2].replace(/-/g, ' '),
-        slug: match[2], pagina: new URL(href, SOURCE).href.split('?')[0],
-        releaseDate: releaseDate || old?.releaseDate || null,
-        series: series || old?.series || null,
-        logoUrl: logo || old?.logoUrl || null
-      });
-    }
+    found.set(id, {
+      id,
+      nome: name || old?.nome || match[2].replace(/-/g, ' '),
+      slug: match[2],
+      pagina: new URL(href, SOURCE).href.split('?')[0],
+      releaseDate: releaseDate || old?.releaseDate || null,
+      series: series || old?.series || null,
+      logoUrl: logo || old?.logoUrl || null
+    });
   });
   return found;
 }
@@ -170,7 +170,7 @@ async function main() {
   });
 
   await fs.mkdir(LOGO_OUT, { recursive: true });
-  await fs.mkdir(RUNTIME_LOGOS, { recursive: true });
+  if (RUNTIME_LOGOS) await fs.mkdir(RUNTIME_LOGOS, { recursive: true });
   let downloaded = 0, missing = 0, errors = 0;
 
   for (const item of records) {
@@ -187,9 +187,9 @@ async function main() {
       } else {
         item.arquivo = filename;
       }
-      try {
-        await fs.copyFile(path.join(LOGO_OUT, item.arquivo), path.join(RUNTIME_LOGOS, item.arquivo));
-      } catch {}
+      if (RUNTIME_LOGOS) {
+        try { await fs.copyFile(path.join(LOGO_OUT, item.arquivo), path.join(RUNTIME_LOGOS, item.arquivo)); } catch {}
+      }
     } catch (error) {
       errors++;
       console.error('[LOGO ' + item.id + '] ' + error.message);
@@ -200,7 +200,7 @@ async function main() {
   const clean = records.map(({_originalIndex, ...item}, index) => ({...item, ordem: index + 1}));
   const json = JSON.stringify(clean, null, 2) + '\n';
   await fs.writeFile(DATA_OUT, json);
-  await fs.writeFile(path.join(RUNTIME_LOGOS, 'catalogo.json'), json);
+  if (RUNTIME_LOGOS) await fs.writeFile(path.join(RUNTIME_LOGOS, 'catalogo.json'), json);
 
   const dated = clean.filter(x => x.releaseDate).length;
   const withLogo = clean.filter(x => x.arquivo).length;
@@ -209,7 +209,7 @@ async function main() {
     comLogo: withLogo, semLogo: clean.length - withLogo,
     logosBaixadosNestaExecucao: downloaded, logosSemFonte: missing, falhasDownload: errors,
     primeiro: clean[0], ultimo: clean.at(-1), saidaCatalogo: DATA_OUT,
-    saidaRuntime: path.join(RUNTIME_LOGOS, 'catalogo.json')
+    saidaRuntime: RUNTIME_LOGOS ? path.join(RUNTIME_LOGOS, 'catalogo.json') : null
   };
   await fs.writeFile('assets/data/relatorio_catalogo_colecoes.json', JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report, null, 2));
