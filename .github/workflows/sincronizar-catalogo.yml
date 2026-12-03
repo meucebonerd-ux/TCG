@@ -46,10 +46,22 @@ jobs:
           const items = JSON.parse(fs.readFileSync('assets/data/catalogo_colecoes.json', 'utf8'));
           if (items.length !== 362) throw new Error('Esperadas 362 coleções; recebidas ' + items.length);
           if (items[0].id !== '111247') throw new Error('Delta Reign não está no topo do catálogo.');
-          for (let i = 1; i < items.length; i++) {
-            const a = items[i - 1].releaseDate;
-            const b = items[i].releaseDate;
-            if (a && b && a < b) throw new Error('Ordem cronológica inválida na posição ' + i);
+          const today = new Date().toISOString().slice(0, 10);
+          let phase = 0; // 0 = lançadas, 1 = futuras, 2 = sem data
+          let previousReleased = null;
+          let previousFuture = null;
+          for (let i = 0; i < items.length; i++) {
+            const date = items[i].releaseDate;
+            const nextPhase = !date ? 2 : (date > today ? 1 : 0);
+            if (nextPhase < phase) throw new Error('Grupo de datas fora de ordem na posição ' + i);
+            phase = nextPhase;
+            if (date && phase === 0) {
+              if (previousReleased && previousReleased < date) throw new Error('Ordem de lançamentos passados inválida na posição ' + i);
+              previousReleased = date;
+            } else if (date && phase === 1) {
+              if (previousFuture && previousFuture > date) throw new Error('Ordem de lançamentos futuros inválida na posição ' + i);
+              previousFuture = date;
+            }
           }
           console.log('Catálogo validado:', items.length, 'coleções.');
           console.log('Com logo:', items.filter(x => x.arquivo).length);
