@@ -1,0 +1,291 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:html/parser.dart' as html_parser;
+import 'package:http/http.dart' as http;
+
+/// Completa somente os metadados ausentes das cartas japonesas.
+/// Não baixa imagens e grava os resultados no próprio cartas.json.
+class JapanMetadataSync {
+  static const String _base = 'https://www.tcgcollector.com';
+  static const int _workers = 3;
+  static const int _saveEvery = 4;
+
+  static const Map<String, String> _headers = {
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': 'https://www.tcgcollector.com/',
+  };
+
+  static Future<Map<String, int>> syncCollection({
+    required File cardsFile,
+    required String collectionId,
+  }) async {
+    final decoded = jsonDecode(await cardsFile.readAsString());
+    if (decoded is! Map || decoded['cards'] is! List) {
+      throw const FormatException('cartas.json japonês possui formato inválido.');
+    }
+
+    final payload = Map<String, dynamic>.from(decoded);
+    final cards = (payload['cards'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+
+    final now = DateTime.now().toUtc();
+    final tasks = <int>[];
+    for (var i = 0; i < cards.length; i++) {
+      final card = cards[i];
+      final status = (card['metadataStatus'] ?? '').toString();
+      final fetchedAt = DateTime.tryParse(
+        (card['metadataFetchedAt'] ?? '').toString(),
+      );
+      final recentlyPartial = status == 'partial' &&
+          fetchedAt != null &&
+          now.difference(fetchedAt.toUtc()) < const Duration(days: 3);
+      final hasClassification =
+          (card['supertype'] ?? '').toString().trim().isNotEmpty &&
+          (card['supertype'] ?? '').toString().toLowerCase() != 'unknown';
+      if (status == 'complete' || (hasClassification && status.isEmpty) ||
+          recentlyPartial) {
+        continue;
+      }
+      final url = (card['url'] ?? '').toString().trim();
+      if (url.isEmpty) continue;
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          uri.host != 'www.tcgcollector.com' ||
+          !uri.path.startsWith('/cards/')) {
+        continue;
+      }
+      tasks.add(i);
+    }
+
+    if (tasks.isEmpty) {
+      return {'updated': 0, 'pending': 0, 'failed': 0};
+    }
+
+    var cursor = 0;
+    var completed = 0;
+    var updated = 0;
+    var failed = 0;
+    Future<void> writeQueue = Future<void>.value();
+
+    Future<void> persist() {
+      writeQueue = writeQueue.then((_) async {
+        payload['cards'] = cards;
+        final temp = File('${cardsFile.path}.metadata.tmp');
+        await temp.writeAsString(
+          const JsonEncoder.withIndent('  ').convert(payload),
+          flush: true,
+        );
+        if (await cardsFile.exists()) await cardsFile.delete();
+        await temp.rename(cardsFile.path);
+      });
+      return writeQueue;
+    }
+
+    Future<void> worker() async {
+      while (true) {
+        final taskPosition = cursor++;
+        if (taskPosition >= tasks.length) return;
+        final cardIndex = tasks[taskPosition];
+        final card = cards[cardIndex];
+        try {
+          final uri = Uri.parse(card['url'].toString());
+          final response = await http
+              .get(uri, headers: _headers)
+              .timeout(const Duration(seconds: 22));
+          if (response.statusCode != 200) {
+            throw HttpException('TCG Collector respondeu HTTP ${response.statusCode}');
+          }
+
+          final fields = _extractMetadata(response.body);
+          if (fields.isEmpty) {
+            throw const FormatException(
+              'A página foi recebida, mas os campos da carta não foram reconhecidos.',
+            );
+          }
+
+          card.addAll(fields);
+          card['collectionId'] = collectionId;
+          card['metadataSource'] = 'TCG Collector';
+          card['metadataFetchedAt'] = DateTime.now().toUtc().toIso8601String();
+          final supertype = (fields['supertype'] ?? '').toString();
+          final types = fields['types'];
+          final classified = supertype.isNotEmpty &&
+              (supertype != 'Pokemon' ||
+                  (types is List && types.isNotEmpty));
+          card['metadataStatus'] = classified ? 'complete' : 'partial';
+          updated++;
+        } catch (_) {
+          failed++;
+        } finally {
+          completed++;
+          if (completed % _saveEvery == 0) {
+            await persist();
+          }
+        }
+      }
+    }
+
+    await Future.wait(
+      List.generate(_workers < tasks.length ? _workers : tasks.length,
+          (_) => worker()),
+    );
+    await persist();
+
+    final pending = cards.where((card) {
+      final status = (card['metadataStatus'] ?? '').toString();
+      return status != 'complete';
+    }).length;
+    return {'updated': updated, 'pending': pending, 'failed': failed};
+  }
+
+  static Map<String, dynamic> _extractMetadata(String source) {
+    final document = html_parser.parse(source);
+    final body = (document.body?.text ?? '')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim();
+    final lower = body.toLowerCase();
+    final result = <String, dynamic>{};
+
+    String? supertype;
+    if (RegExp(r'\\bpok[eé]mon\\b', caseSensitive: false).hasMatch(body)) {
+      supertype = 'Pokemon';
+    } else if (RegExp(r'\\btrainer\\b', caseSensitive: false).hasMatch(body)) {
+      supertype = 'Trainer';
+    } else if (RegExp(r'\\benergy\\b', caseSensitive: false).hasMatch(body)) {
+      supertype = 'Energy';
+    }
+    if (supertype != null) result['supertype'] = supertype;
+
+    final knownTypes = <String, String>{
+      'grass': 'Grass',
+      'fire': 'Fire',
+      'water': 'Water',
+      'lightning': 'Lightning',
+      'electric': 'Lightning',
+      'psychic': 'Psychic',
+      'fighting': 'Fighting',
+      'darkness': 'Darkness',
+      'dark': 'Darkness',
+      'metal': 'Metal',
+      'fairy': 'Fairy',
+      'dragon': 'Dragon',
+      'colorless': 'Colorless',
+    };
+    final types = <String>[];
+    for (final element in document.querySelectorAll('img[alt], [aria-label], [title]')) {
+      final values = [
+        element.attributes['alt'],
+        element.attributes['aria-label'],
+        element.attributes['title'],
+      ].whereType<String>();
+      for (final value in values) {
+        final canonical = knownTypes[value.trim().toLowerCase()];
+        if (canonical != null && !types.contains(canonical)) {
+          types.add(canonical);
+        }
+      }
+    }
+    if (types.isNotEmpty) result['types'] = types;
+
+    final hp = RegExp(r'\\bHP\\s*(\\d+)\\b', caseSensitive: false)
+        .firstMatch(body);
+    if (hp != null) result['hitPoints'] = int.tryParse(hp.group(1)!);
+
+    if (supertype == 'Pokemon') {
+      final stage = RegExp(
+        r'\\b(Basic|Stage\\s*1|Stage\\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\\b',
+        caseSensitive: false,
+      ).firstMatch(body);
+      if (stage != null) {
+        result['stage'] = stage.group(1)!.replaceAll(RegExp(r'\\s+'), ' ');
+      }
+      final evolves = RegExp(
+        r'Evolves from\\s+(.+?)(?=\\s+(?:Weakness|Resistance|Retreat Cost|Expansion|Card number|Illustrators)\\b|$)',
+        caseSensitive: false,
+      ).firstMatch(body);
+      if (evolves != null) {
+        result['evolvesFrom'] = evolves.group(1)!.trim();
+      }
+    }
+
+    if (supertype == 'Trainer') {
+      const trainerTypes = <String, String>{
+        'pokemon tool': 'Pokemon Tool',
+        'supporter': 'Supporter',
+        'stadium': 'Stadium',
+        'item': 'Item',
+      };
+      for (final entry in trainerTypes.entries) {
+        if (lower.contains(entry.key)) {
+          result['trainerSubtype'] = entry.value;
+          break;
+        }
+      }
+    }
+
+    if (supertype == 'Energy') {
+      if (lower.contains('special energy')) {
+        result['energyCategory'] = 'Special';
+      } else if (lower.contains('basic energy')) {
+        result['energyCategory'] = 'Basic';
+      }
+      if (types.isNotEmpty) result['energyType'] = types.first;
+    }
+
+    final weakness = RegExp(
+      r'Weakness\\s+([A-Za-z]+)\\s*[×x]?\\s*(\\d+)?',
+      caseSensitive: false,
+    ).firstMatch(body);
+    if (weakness != null) {
+      result['weakness'] = {
+        'type': weakness.group(1),
+        if (weakness.group(2) != null) 'value': int.tryParse(weakness.group(2)!),
+      };
+    }
+    final resistance = RegExp(
+      r'Resistance\\s+([A-Za-z]+)\\s*[−-]?\\s*(\\d+)?',
+      caseSensitive: false,
+    ).firstMatch(body);
+    if (resistance != null) {
+      result['resistance'] = {
+        'type': resistance.group(1),
+        if (resistance.group(2) != null) 'value': int.tryParse(resistance.group(2)!),
+      };
+    }
+
+    final retreat = RegExp(
+      r'Retreat Cost\\s+(.*?)\\s+Expansion',
+      caseSensitive: false,
+    ).firstMatch(body);
+    if (retreat != null) {
+      final costText = retreat.group(1)!.trim();
+      if (costText.isNotEmpty && costText != '—' && costText != '-') {
+        result['retreatCost'] = RegExp(r'\\b(Colorless|Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal)\\b', caseSensitive: false)
+            .allMatches(costText)
+            .map((match) => match.group(1))
+            .whereType<String>()
+            .toList();
+      } else {
+        result['retreatCost'] = <String>[];
+      }
+    }
+
+    final pokedex = RegExp(r'Pok[eé]dex\\s+#?(\\d+)', caseSensitive: false)
+        .firstMatch(body);
+    if (pokedex != null) {
+      result['pokedexNumber'] = int.tryParse(pokedex.group(1)!);
+    }
+    final regulation = RegExp(r'Regulation mark\\s+([A-Z])')
+        .firstMatch(body);
+    if (regulation != null) result['regulationMark'] = regulation.group(1);
+
+    return result;
+  }
+}
