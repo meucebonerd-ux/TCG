@@ -88,16 +88,33 @@ class JapanMetadataSync {
     }
 
     // Uma única consulta inicial evita disparar dezenas de timeouts quando
-    // o aparelho está offline ou o site bloqueia requisições diretas.
+    // o aparelho está offline. Se o site bloquear HTTP direto, usa o Reader.
     final firstCard = cards[tasks.first];
+    var readerMode = false;
+    Map<String, dynamic> firstFields = {};
     try {
-      final firstResponse = await http
-          .get(Uri.parse(firstCard['url'].toString()), headers: _headers)
-          .timeout(const Duration(seconds: 8));
-      if (firstResponse.statusCode != 200) {
-        return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
+      final target = Uri.parse(firstCard['url'].toString());
+      try {
+        final direct = await http
+            .get(target, headers: _headers)
+            .timeout(const Duration(seconds: 8));
+        if (direct.statusCode == 200) {
+          firstFields = _extractMetadata(direct.body);
+        }
+      } catch (_) {}
+      if (firstFields.isEmpty || firstFields['supertype'] == null) {
+        final reader = await http
+            .get(
+              Uri.parse('https://r.jina.ai/${target.toString()}'),
+              headers: const {'Accept': 'text/plain', 'X-Engine': 'browser'},
+            )
+            .timeout(const Duration(seconds: 12));
+        if (reader.statusCode != 200) {
+          return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
+        }
+        firstFields = _extractMetadata(reader.body);
+        readerMode = true;
       }
-      final firstFields = _extractMetadata(firstResponse.body);
       if (firstFields.isEmpty || firstFields['supertype'] == null) {
         return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
       }
@@ -131,9 +148,16 @@ class JapanMetadataSync {
         final card = cards[cardIndex];
         try {
           final uri = Uri.parse(card['url'].toString());
-          final response = await http
-              .get(uri, headers: _headers)
-              .timeout(const Duration(seconds: 22));
+          final response = readerMode
+              ? await http
+                  .get(
+                    Uri.parse('https://r.jina.ai/${uri.toString()}'),
+                    headers: const {'Accept': 'text/plain', 'X-Engine': 'browser'},
+                  )
+                  .timeout(const Duration(seconds: 25))
+              : await http
+                  .get(uri, headers: _headers)
+                  .timeout(const Duration(seconds: 22));
           if (response.statusCode != 200) {
             throw HttpException('TCG Collector respondeu HTTP ${response.statusCode}');
           }
@@ -167,13 +191,17 @@ class JapanMetadataSync {
           if (completed % _saveEvery == 0) {
             await persist();
           }
+          if (readerMode) {
+            await Future<void>.delayed(const Duration(seconds: 3));
+          }
         }
       }
     }
 
+    final workerCount = readerMode ? 1 : _workers;
     await Future.wait(
       List.generate(
-        _workers < remainingTasks.length ? _workers : remainingTasks.length,
+        workerCount < remainingTasks.length ? workerCount : remainingTasks.length,
         (_) => worker(),
       ),
     );
@@ -245,6 +273,16 @@ class JapanMetadataSync {
     }
     // Cartas Pokémon possuem um único tipo. Os ícones seguintes na página
     // podem representar fraqueza, resistência ou custo de recuo.
+    if (types.isEmpty) {
+      final markdownType = RegExp(
+        r'Image:\\s*(Grass|Fire|Water|Lightning|Electric|Psychic|Fighting|Darkness|Dark|Metal|Fairy|Dragon|Colorless)',
+        caseSensitive: false,
+      ).firstMatch(source);
+      if (markdownType != null) {
+        final canonical = knownTypes[markdownType.group(1)!.toLowerCase()];
+        if (canonical != null) types.add(canonical);
+      }
+    }
     if (types.isNotEmpty) result['types'] = <String>[types.first];
 
     final hp = RegExp(r'\bHP\s*(\d+)\b', caseSensitive: false)
