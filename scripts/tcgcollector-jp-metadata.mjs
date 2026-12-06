@@ -102,24 +102,33 @@ function extractMetadata(html, card, collection) {
     }
   }
 
-  const superLabel = normalize(categoryLabels.join(" "));
+  // Os rótulos do site são categorias diretas. "Pokémon Tool" é
+  // uma subcategoria de Trainer, nunca uma carta Pokémon.
+  const normalizedCategories = categoryLabels.map(normalize);
   let supertype = null;
-  if (superLabel.includes("pokemon")) supertype = "Pokemon";
-  else if (superLabel.includes("trainer")) supertype = "Trainer";
-  else if (superLabel.includes("energy")) supertype = "Energy";
+  let trainerSubtype = null;
+
+  if (normalizedCategories.includes("pokemon tool")) {
+    supertype = "Trainer";
+    trainerSubtype = "Pokemon Tool";
+  } else if (normalizedCategories.includes("pokemon")) {
+    supertype = "Pokemon";
+  } else if (normalizedCategories.some(label =>
+    ["trainer", "item", "supporter", "stadium"].includes(label)
+  )) {
+    supertype = "Trainer";
+    if (normalizedCategories.includes("item")) trainerSubtype = "Item";
+    else if (normalizedCategories.includes("supporter")) trainerSubtype = "Supporter";
+    else if (normalizedCategories.includes("stadium")) trainerSubtype = "Stadium";
+  } else if (normalizedCategories.includes("energy")) {
+    supertype = "Energy";
+  }
 
   const fullText = $("body").text().replace(/\s+/g, " ").trim();
   const evolvesMatch = fullText.match(/Evolves\s+from\s+([A-Za-z0-9'’ .-]+?)(?=\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card number|Illustrator)\b|$)/i);
   const evolvesFrom = evolvesMatch ? evolvesMatch[1].trim().replace(/[.,;]+$/, "") : null;
 
-  let trainerSubtype = null;
-  if (supertype === "Trainer") {
-    const trainerText = fullText.toLowerCase();
-    if (/pokemon tool/.test(trainerText)) trainerSubtype = "Pokemon Tool";
-    else if (/\bstadium\b/.test(trainerText)) trainerSubtype = "Stadium";
-    else if (/\bsupporter\b/.test(trainerText)) trainerSubtype = "Supporter";
-    else if (/\bitem\b/.test(trainerText)) trainerSubtype = "Item";
-  }
+  // Subtipo vem do rótulo estruturado da página, não de palavras soltas no texto.
 
   let energyCategory = null;
   let energyType = null;
