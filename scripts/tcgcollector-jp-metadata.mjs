@@ -259,7 +259,7 @@ async function processCollection(folder) {
         }
 
         if (card.metadataSource && card.supertype &&
-            card.needsReview === false && !process.argv.includes("--force")) {
+            card.needsReview === false && !process.argv.includes("--force") && !pendingKeys) {
           continue;
         }
         if (claimed >= limit) return;
