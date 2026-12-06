@@ -98,7 +98,7 @@ class JapanMetadataSync {
         return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
       }
       final firstFields = _extractMetadata(firstResponse.body);
-      if (firstFields.isEmpty) {
+      if (firstFields.isEmpty || firstFields['supertype'] == null) {
         return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
       }
       firstCard.addAll(firstFields);
@@ -233,7 +233,9 @@ class JapanMetadataSync {
         }
       }
     }
-    if (types.isNotEmpty) result['types'] = types;
+    // Cartas Pokémon possuem um único tipo. Os ícones seguintes na página
+    // podem representar fraqueza, resistência ou custo de recuo.
+    if (types.isNotEmpty) result['types'] = <String>[types.first];
 
     final hp = RegExp(r'\bHP\s*(\d+)\b', caseSensitive: false)
         .firstMatch(body);
