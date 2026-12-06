@@ -21,6 +21,7 @@ const BASE = "https://www.tcgcollector.com";
 const WAIT_MS = Number(process.env.JP_WAIT_MS ?? 100);
 const RETRY_MS = Number(process.env.JP_RETRY_MS || 3000);
 const REQUEST_TIMEOUT = Number(process.env.JP_TIMEOUT || 90000);
+const CONCURRENCY = Math.max(1, Math.min(6, Number(process.env.JP_CONCURRENCY || 6)));
 const dryRun = process.argv.includes("--dry-run");
 const collectionArg = process.argv.find(v => v.startsWith("--collection="))?.split("=")[1] || null;
 const limitArg = process.argv.find(v => v.startsWith("--limit="))?.split("=")[1];
@@ -166,25 +167,27 @@ function atomicSave(file, payload) {
   fs.renameSync(temp, file);
 }
 
-let client = new GhostClient({ browser: "Chrome_131", timeout: REQUEST_TIMEOUT });
-
-async function resetClient() {
-  try { await client.destroy(); } catch {}
-  client = new GhostClient({ browser: "Chrome_131", timeout: REQUEST_TIMEOUT });
+function createClient() {
+  return new GhostClient({ browser: "Chrome_131", timeout: REQUEST_TIMEOUT });
 }
 
-async function getHtml(url) {
+async function resetClient(worker) {
+  try { await worker.client.destroy(); } catch {}
+  worker.client = createClient();
+}
+
+async function getHtml(url, worker) {
   let attempt = 0;
   while (true) {
     attempt++;
     try {
-      const response = await client.fetch(url, { headers: { Referer: BASE + "/" } });
+      const response = await worker.client.fetch(url, { headers: { Referer: BASE + "/" } });
       if (!response.ok) throw new Error("HTTP " + response.status);
       return await response.text();
     } catch (error) {
       console.log("  Tentativa " + attempt + " falhou: " + error.message);
       console.log("  Reiniciando GhostFetch; sem limite de tentativas.");
-      await resetClient();
+      await resetClient(worker);
       await sleep(RETRY_MS);
     }
   }
@@ -216,36 +219,53 @@ async function processCollection(folder) {
   let reviewed = 0;
   const cards = payload.cards;
 
-  for (let i = 0; i < cards.length && processed < limit; i++) {
-    const card = cards[i];
-    if (!card || typeof card !== "object") continue;
-    const url = getCardUrl(card);
-    if (!url) {
-      if (!card.needsReview) card.needsReview = true;
-      reviewed++;
-      continue;
-    }
+  let cursor = 0;
+  let claimed = 0;
 
-    // Pula apenas cartas já classificadas e sem pendências.
-    if (card.metadataSource && card.supertype &&
-        card.needsReview === false && !process.argv.includes("--force")) {
-      continue;
-    }
+  async function workerLoop(workerNumber) {
+    const worker = { client: createClient() };
+    try {
+      while (true) {
+        const i = cursor++;
+        if (i >= cards.length) return;
+        const card = cards[i];
+        if (!card || typeof card !== "object") continue;
+        const url = getCardUrl(card);
+        if (!url) {
+          if (!card.needsReview) card.needsReview = true;
+          reviewed++;
+          continue;
+        }
 
-    console.log("[" + (i + 1) + "/" + cards.length + "] " + (card.name || url));
-    const html = await getHtml(url);
-    const enriched = extractMetadata(html, card, collection);
-    if (enriched.needsReview) reviewed++;
-    cards[i] = enriched;
-    processed++;
+        if (card.metadataSource && card.supertype &&
+            card.needsReview === false && !process.argv.includes("--force")) {
+          continue;
+        }
+        if (claimed >= limit) return;
+        claimed++;
 
-    if (!dryRun) {
-      payload.cards = cards;
-      payload.metadataUpdatedAt = new Date().toISOString();
-      atomicSave(cardsFile, payload);
+        console.log("[worker " + workerNumber + "] [" + (i + 1) + "/" + cards.length + "] " + (card.name || url));
+        const html = await getHtml(url, worker);
+        const enriched = extractMetadata(html, card, collection);
+        if (enriched.needsReview) reviewed++;
+        cards[i] = enriched;
+        processed++;
+
+        if (!dryRun) {
+          payload.cards = cards;
+          payload.metadataUpdatedAt = new Date().toISOString();
+          atomicSave(cardsFile, payload);
+        }
+        await sleep(WAIT_MS);
+      }
+    } finally {
+      try { await worker.client.destroy(); } catch {}
     }
-    await sleep(WAIT_MS);
   }
+
+  const workerCount = Math.min(CONCURRENCY, Math.max(1, cards.length));
+  console.log("Concorrência: " + workerCount + " cartas simultâneas.");
+  await Promise.all(Array.from({ length: workerCount }, (_, i) => workerLoop(i + 1)));
 
   const classified = cards.filter(card => card && card.supertype).length;
   const report = {
@@ -282,7 +302,7 @@ async function main() {
       }
     }
   } finally {
-    try { await client.destroy(); } catch {}
+    // Cada worker encerra seu próprio GhostClient ao terminar.
   }
 
   console.log("\nINDEXAÇÃO JP FINALIZADA");
