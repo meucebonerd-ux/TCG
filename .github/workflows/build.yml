@@ -76,7 +76,7 @@ jobs:
         run: flutter pub get
 
       - name: Configurar assinatura permanente
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
