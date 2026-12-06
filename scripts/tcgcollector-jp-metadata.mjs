@@ -26,6 +26,8 @@ const dryRun = process.argv.includes("--dry-run");
 const collectionArg = process.argv.find(v => v.startsWith("--collection="))?.split("=")[1] || null;
 const limitArg = process.argv.find(v => v.startsWith("--limit="))?.split("=")[1];
 const limit = limitArg ? Math.max(1, Number(limitArg)) : Infinity;
+const pendingReportArg = process.argv.find(v => v.startsWith("--pending-report="))?.slice("--pending-report=".length) || null;
+let pendingKeys = null;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalize = value => String(value ?? "")
@@ -236,6 +238,7 @@ async function processCollection(folder) {
 
   let cursor = 0;
   let claimed = 0;
+  let saveQueue = Promise.resolve();
 
   async function workerLoop(workerNumber) {
     const worker = { client: createClient() };
@@ -245,6 +248,9 @@ async function processCollection(folder) {
         if (i >= cards.length) return;
         const card = cards[i];
         if (!card || typeof card !== "object") continue;
+        const cardId = String(card.id ?? card.cardId ?? "");
+        const pendingKey = String(collection.id) + ":" + cardId;
+        if (pendingKeys && !pendingKeys.has(pendingKey)) continue;
         const url = getCardUrl(card);
         if (!url) {
           if (!card.needsReview) card.needsReview = true;
@@ -271,7 +277,9 @@ async function processCollection(folder) {
         if (!dryRun) {
           payload.cards = cards;
           payload.metadataUpdatedAt = new Date().toISOString();
-          atomicSave(cardsFile, payload);
+          // Serializa gravações: workers nunca sobrescrevem alterações uns dos outros.
+          saveQueue = saveQueue.then(() => atomicSave(cardsFile, payload));
+          await saveQueue;
         }
         await sleep(WAIT_MS);
       }
@@ -301,6 +309,15 @@ async function processCollection(folder) {
 
 async function main() {
   if (!fs.existsSync(ROOT)) throw new Error("Biblioteca japonesa não encontrada: " + ROOT);
+  if (pendingReportArg) {
+    if (!fs.existsSync(pendingReportArg)) throw new Error("Relatório de pendências não encontrado: " + pendingReportArg);
+    const pendingReport = JSON.parse(fs.readFileSync(pendingReportArg, "utf8"));
+    if (!Array.isArray(pendingReport.pendingCards)) throw new Error("Relatório inválido: pendingCards[] ausente");
+    pendingKeys = new Set(pendingReport.pendingCards.map(card => String(card.collectionId) + ":" + String(card.cardId)));
+    console.log("MODO SOMENTE PENDÊNCIAS: " + pendingKeys.size + " chaves do relatório.");
+  } else {
+    console.log("MODO NORMAL: sem filtro de pendências.");
+  }
   const folders = fs.readdirSync(ROOT, { withFileTypes: true })
     .filter(entry => entry.isDirectory())
     .map(entry => path.join(ROOT, entry.name));
@@ -325,6 +342,7 @@ async function main() {
 
   console.log("\nINDEXAÇÃO JP FINALIZADA");
   console.log("Cartas consultadas nesta execução: " + totalProcessed);
+  if (pendingKeys) console.log("Filtro aplicado: somente IDs presentes no relatório de pendências.");
   console.log("Cartas pendentes de revisão: " + totalPending);
   console.log("Imagens não foram baixadas nem alteradas.");
 }
