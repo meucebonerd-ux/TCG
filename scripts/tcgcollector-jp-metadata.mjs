@@ -55,7 +55,8 @@ function canonicalTypes($, text) {
       node.attr("data-type"), node.attr("class"), node.attr("src")
     ].filter(Boolean).join(" "));
   });
-  candidates.push(text);
+  const typeLabels = text.matchAll(/\\b(?:pokemon\\s+)?type\\s*[:\\-]?\\s*(grass|fire|water|lightning|electric|psychic|fighting|darkness|dark|metal|fairy|dragon|colorless)\\b/gi);
+  for (const match of typeLabels) candidates.push(match[1]);
   for (const [canonical, aliases] of TYPES) {
     if (candidates.some(value => {
       const n = normalize(value);
