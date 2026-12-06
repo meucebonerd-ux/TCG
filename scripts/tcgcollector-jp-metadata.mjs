@@ -94,7 +94,10 @@ function extractMetadata(html, card, collection) {
     .get();
   const types = [];
   for (const [canonical, aliases] of TYPES) {
-    if (typeCandidates.some(value => aliases.some(alias => normalize(value) === normalize(alias)))) {
+    if (typeCandidates.some(value => {
+      const tokens = normalize(value).split(" ");
+      return aliases.some(alias => tokens.includes(normalize(alias)));
+    })) {
       types.push(canonical);
     }
   }
