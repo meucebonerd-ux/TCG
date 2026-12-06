@@ -235,6 +235,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final pastaLogos = Directory('/storage/emulated/0/meuapp/logos jp');
     final nomeLogoPorId = <String, String>{};
     final arquivoLogoPorNome = <String, File>{};
+
+    // Catálogo e logos são lidos uma única vez, sem percorrer imagens das cartas.
     if (await pastaLogos.exists()) {
       final catalogo = File('${pastaLogos.path}/catalogo.json');
       if (await catalogo.exists()) {
@@ -262,42 +264,57 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (match != null) nomeLogoPorId.putIfAbsent(match.group(1)!, () => nome);
       }
     }
+
+    final pastas = <Directory>[];
+    await for (final entity in raiz.list(followLinks: false)) {
+      if (entity is Directory) pastas.add(entity);
+    }
+
+    // Lê os pequenos colecao.json em lotes paralelos. Não abre cartas.json
+    // nem faz varredura recursiva de imagens ao montar a grade inicial.
     final resultado = <Colecao>[];
     _datasJapanPorId.clear();
-    await for (final entity in raiz.list(followLinks: false)) {
-      if (entity is! Directory) continue;
-      final metadataFile = File('${entity.path}/colecao.json');
-      final cardsFile = File('${entity.path}/cartas.json');
-      if (!await metadataFile.exists() || !await cardsFile.exists()) continue;
-      try {
-        final raw = jsonDecode(await metadataFile.readAsString());
-        if (raw is! Map) continue;
-        final metadata = Map<String, dynamic>.from(raw);
-        final language = (metadata['language'] ?? '').toString().trim().toLowerCase();
-        if (language != 'japanese' && language != 'jp') continue;
-        final id = (metadata['id'] ?? '').toString().trim();
-        final name = (metadata['name'] ?? '').toString().trim();
-        if (id.isEmpty || name.isEmpty) continue;
-        final releaseDate = _parseDataLancamento((metadata['releaseDate'] ?? '').toString());
-        final total = int.tryParse((metadata['expectedCards'] ?? '').toString()) ??
-            int.tryParse((metadata['total'] ?? '').toString()) ?? 0;
-        File? logo;
-        final nomeLogo = nomeLogoPorId[id];
-        if (nomeLogo != null) logo = arquivoLogoPorNome[nomeLogo.toLowerCase()];
-        if (logo == null) {
-          for (final filename in const ['logo.png', 'logo.webp', 'logo.jpg', 'symbol.png']) {
-            final candidate = File('${entity.path}/$filename');
-            if (await candidate.exists()) { logo = candidate; break; }
+    for (var inicio = 0; inicio < pastas.length; inicio += 16) {
+      final lote = pastas.skip(inicio).take(16).toList();
+      final encontrados = await Future.wait(lote.map((entity) async {
+        final metadataFile = File('${entity.path}/colecao.json');
+        final cardsFile = File('${entity.path}/cartas.json');
+        if (!await metadataFile.exists() || !await cardsFile.exists()) return null;
+        try {
+          final raw = jsonDecode(await metadataFile.readAsString());
+          if (raw is! Map) return null;
+          final metadata = Map<String, dynamic>.from(raw);
+          final language = (metadata['language'] ?? '').toString().trim().toLowerCase();
+          if (language != 'japanese' && language != 'jp') return null;
+          final id = (metadata['id'] ?? '').toString().trim();
+          final name = (metadata['name'] ?? '').toString().trim();
+          if (id.isEmpty || name.isEmpty) return null;
+          final releaseDate = _parseDataLancamento((metadata['releaseDate'] ?? '').toString());
+          final total = int.tryParse((metadata['expectedCards'] ?? '').toString()) ??
+              int.tryParse((metadata['total'] ?? '').toString()) ?? 0;
+          File? logo;
+          final nomeLogo = nomeLogoPorId[id];
+          if (nomeLogo != null) logo = arquivoLogoPorNome[nomeLogo.toLowerCase()];
+          if (logo == null) {
+            for (final filename in const ['logo.png', 'logo.webp', 'logo.jpg', 'symbol.png']) {
+              final candidate = File('${entity.path}/$filename');
+              if (await candidate.exists()) { logo = candidate; break; }
+            }
           }
+          _datasJapanPorId[id] = releaseDate;
+          return Colecao(
+            nome: id + '_' + name.replaceAll(RegExp(r'\s+'), '_'),
+            pasta: entity, cartas: const <Carta>[], logo: logo,
+            ano: releaseDate?.year.toString(), totalCartas: total,
+          );
+        } catch (e) {
+          debugPrint('Metadados JP ignorados em ${entity.path}: $e');
+          return null;
         }
-        resultado.add(Colecao(
-          nome: id + '_' + name.replaceAll(RegExp(r'\s+'), '_'),
-          pasta: entity, cartas: const <Carta>[], logo: logo,
-          ano: releaseDate?.year.toString(), totalCartas: total,
-        ));
-        _datasJapanPorId[id] = releaseDate;
-      } catch (e) { debugPrint('Metadados JP ignorados em ${entity.path}: $e'); }
+      }));
+      resultado.addAll(encontrados.whereType<Colecao>());
     }
+
     resultado.sort((a, b) {
       final da = _datasJapanPorId[a.nome.split('_').first];
       final db = _datasJapanPorId[b.nome.split('_').first];
