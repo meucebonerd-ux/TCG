@@ -55,7 +55,7 @@ function canonicalTypes($, text) {
       node.attr("data-type"), node.attr("class"), node.attr("src")
     ].filter(Boolean).join(" "));
   });
-  const typeLabels = text.matchAll(/\\b(?:pokemon\\s+)?type\\s*[:\\-]?\\s*(grass|fire|water|lightning|electric|psychic|fighting|darkness|dark|metal|fairy|dragon|colorless)\\b/gi);
+  const typeLabels = text.matchAll(/\b(?:pokemon\s+)?type\s*[:\-]?\s*(grass|fire|water|lightning|electric|psychic|fighting|darkness|dark|metal|fairy|dragon|colorless)\b/gi);
   for (const match of typeLabels) candidates.push(match[1]);
   for (const [canonical, aliases] of TYPES) {
     if (candidates.some(value => {
@@ -71,7 +71,8 @@ function canonicalTypes($, text) {
 
 function extractMetadata(html, card, collection) {
   const $ = cheerio.load(html);
-  const body = $("body").text().replace(/\s+/g, " ").trim();
+  const cardRoot = $("main").first().length ? $("main").first() : $(".card-details, .card-detail, .card-info, .card-page").first();
+  const body = (cardRoot.length ? cardRoot.text() : $("body").text()).replace(/\s+/g, " ").trim();
   const normalized = normalize(body);
   const title = $("h1").first().text().trim()
     || $('meta[property="og:title"]').attr("content")
