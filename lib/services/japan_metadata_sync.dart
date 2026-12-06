@@ -194,13 +194,24 @@ class JapanMetadataSync {
     final lower = body.toLowerCase();
     final result = <String, dynamic>{};
 
+    final heading = document.querySelector('h1')?.text.trim() ?? '';
+    final headingPosition = heading.isEmpty ? -1 : body.indexOf(heading);
+    final details = headingPosition >= 0
+        ? body.substring(headingPosition + heading.length)
+        : body;
+    final candidates = <String, RegExp>{
+      'Pokemon': RegExp(r'\bPok[eé]mon\b', caseSensitive: false),
+      'Trainer': RegExp(r'\bTrainer\b', caseSensitive: false),
+      'Energy': RegExp(r'\bEnergy\b', caseSensitive: false),
+    };
     String? supertype;
-    if (RegExp(r'\btrainer\b', caseSensitive: false).hasMatch(body)) {
-      supertype = 'Trainer';
-    } else if (RegExp(r'\benergy\b', caseSensitive: false).hasMatch(body)) {
-      supertype = 'Energy';
-    } else if (RegExp(r'\bpok[eé]mon\b', caseSensitive: false).hasMatch(body)) {
-      supertype = 'Pokemon';
+    var firstPosition = details.length + 1;
+    for (final entry in candidates.entries) {
+      final match = entry.value.firstMatch(details);
+      if (match != null && match.start < firstPosition) {
+        firstPosition = match.start;
+        supertype = entry.key;
+      }
     }
     if (supertype != null) result['supertype'] = supertype;
 
@@ -238,7 +249,7 @@ class JapanMetadataSync {
     if (types.isNotEmpty) result['types'] = <String>[types.first];
 
     final hp = RegExp(r'\bHP\s*(\d+)\b', caseSensitive: false)
-        .firstMatch(body);
+        .firstMatch(details);
     if (hp != null) result['hitPoints'] = int.tryParse(hp.group(1)!);
 
     if (supertype == 'Pokemon') {
@@ -266,7 +277,7 @@ class JapanMetadataSync {
         'item': 'Item',
       };
       for (final entry in trainerTypes.entries) {
-        if (lower.contains(entry.key)) {
+        if (details.toLowerCase().contains(entry.key)) {
           result['trainerSubtype'] = entry.value;
           break;
         }
@@ -274,9 +285,9 @@ class JapanMetadataSync {
     }
 
     if (supertype == 'Energy') {
-      if (lower.contains('special energy')) {
+      if (details.toLowerCase().contains('special energy')) {
         result['energyCategory'] = 'Special';
-      } else if (lower.contains('basic energy')) {
+      } else if (details.toLowerCase().contains('basic energy')) {
         result['energyCategory'] = 'Basic';
       }
       if (types.isNotEmpty) result['energyType'] = types.first;
