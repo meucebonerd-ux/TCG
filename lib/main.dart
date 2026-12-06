@@ -77,6 +77,10 @@ class ColecoesScreen extends StatefulWidget {
 
 class _ColecoesScreenState extends State<ColecoesScreen> {
   List<Colecao> colecoes = [];
+  bool _japanMode = false;
+  bool get _bibliotecaJapan => _japanMode;
+  String? _modoCartasBuscaGlobalCache;
+  final Map<String, DateTime?> _datasJapanPorId = {};
   Colecao? colecaoSelecionada;
   bool carregando = true;
   bool carregandoColecao = false;
@@ -158,6 +162,159 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
     return total;
   }
+  DateTime? _parseDataLancamento(String raw) {
+    final direto = DateTime.tryParse(raw.trim());
+    if (direto != null) return direto;
+    final match = RegExp(r'^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(\d{4})$', caseSensitive: false).firstMatch(raw.trim());
+    if (match == null) return null;
+    const meses = {'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6, 'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12};
+    final mes = meses[match.group(1)!.substring(0, 3).toLowerCase()];
+    final dia = int.tryParse(match.group(2)!);
+    final ano = int.tryParse(match.group(3)!);
+    if (mes == null || dia == null || ano == null) return null;
+    return DateTime(ano, mes, dia);
+  }
+
+  Future<void> _trocarBiblioteca(String biblioteca) async {
+    final japan = biblioteca == 'Japan';
+    if (_japanMode == japan) return;
+    setState(() {
+      _japanMode = japan;
+      colecaoSelecionada = null;
+      filtroTipo = 'Todos';
+      filtroRaridade = 'Todas';
+      filtroCategoria = 'Todas';
+      colecoes = [];
+      carregando = true;
+      erroMsg = '';
+      _indiceCartasCache = null;
+      _cartasPorColecao.clear();
+      _cartasBuscaGlobalCache = null;
+      _modoCartasBuscaGlobalCache = null;
+      _preparacaoBuscaGlobal = null;
+    });
+    await carregarColecoes();
+  }
+
+  Future<void> _carregarColecoesJapan() async {
+    final raiz = Directory('/storage/emulated/0/meuapp/tcg jp');
+    if (!await raiz.exists()) throw Exception('Pasta japonesa não encontrada: ' + raiz.path);
+    final resultado = <Colecao>[];
+    _datasJapanPorId.clear();
+    await for (final entity in raiz.list(followLinks: false)) {
+      if (entity is! Directory) continue;
+      final metadataFile = File(entity.path + '/colecao.json');
+      final cardsFile = File(entity.path + '/cartas.json');
+      if (!await metadataFile.exists() || !await cardsFile.exists()) continue;
+      try {
+        final raw = jsonDecode(await metadataFile.readAsString());
+        if (raw is! Map) continue;
+        final metadata = Map<String, dynamic>.from(raw);
+        final language = (metadata['language'] ?? '').toString().trim().toLowerCase();
+        if (language != 'japanese' && language != 'jp') continue;
+        final id = (metadata['id'] ?? '').toString().trim();
+        final name = (metadata['name'] ?? '').toString().trim();
+        if (id.isEmpty || name.isEmpty) continue;
+        final releaseDate = _parseDataLancamento((metadata['releaseDate'] ?? '').toString());
+        final total = int.tryParse((metadata['expectedCards'] ?? '').toString()) ??
+            int.tryParse((metadata['total'] ?? '').toString()) ?? 0;
+        File? logo;
+        for (final filename in const ['logo.png', 'logo.webp', 'logo.jpg', 'logo.svg', 'symbol.png']) {
+          final candidate = File(entity.path + '/' + filename);
+          if (await candidate.exists()) { logo = candidate; break; }
+        }
+        final slugName = name.replaceAll(RegExp(r'\s+'), '_');
+        resultado.add(Colecao(
+          nome: id + '_' + slugName,
+          pasta: entity,
+          cartas: const <Carta>[],
+          logo: logo,
+          ano: releaseDate?.year.toString(),
+          totalCartas: total,
+        ));
+        _datasJapanPorId[id] = releaseDate;
+      } catch (e) {
+        debugPrint('Metadados JP ignorados em ' + entity.path + ': ' + e.toString());
+      }
+    }
+    resultado.sort((a, b) {
+      final dateA = _datasJapanPorId[a.nome.split('_').first];
+      final dateB = _datasJapanPorId[b.nome.split('_').first];
+      if (dateA != null && dateB != null) return dateB.compareTo(dateA);
+      if (dateA != null) return -1;
+      if (dateB != null) return 1;
+      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+    });
+    _indiceCartasCache = null;
+    _cartasPorColecao.clear();
+    _cartasBuscaGlobalCache = null;
+    _modoCartasBuscaGlobalCache = null;
+    _preparacaoBuscaGlobal = null;
+    if (!mounted) return;
+    setState(() {
+      colecoes = resultado;
+      colecaoSelecionada = null;
+      carregando = false;
+    });
+  }
+
+  Future<List<Carta>> _carregarCartasJapan(Colecao colecao) async {
+    final id = colecao.nome.split('_').first;
+    final metadataFile = File(colecao.pasta.path + '/colecao.json');
+    final cardsFile = File(colecao.pasta.path + '/cartas.json');
+    if (!await metadataFile.exists() || !await cardsFile.exists()) {
+      throw FormatException('Coleção japonesa incompleta: ' + colecao.nome);
+    }
+    final metadataRaw = jsonDecode(await metadataFile.readAsString());
+    final payloadRaw = jsonDecode(await cardsFile.readAsString());
+    if (metadataRaw is! Map || payloadRaw is! Map || payloadRaw['cards'] is! List) {
+      throw FormatException('Formato inválido nos arquivos da coleção japonesa ' + colecao.nome);
+    }
+    final metadata = Map<String, dynamic>.from(metadataRaw);
+    final language = (metadata['language'] ?? '').toString().trim().toLowerCase();
+    if ((language != 'japanese' && language != 'jp') || metadata['id']?.toString() != id) {
+      throw FormatException('Identificação/idioma não corresponde à biblioteca Japan: ' + colecao.nome);
+    }
+    final collectionInfo = payloadRaw['collection'];
+    if (collectionInfo is Map && collectionInfo['id'] != null && collectionInfo['id'].toString() != id) {
+      throw FormatException('O ID de cartas.json não corresponde ao ID de colecao.json em ' + colecao.nome);
+    }
+    final imagesByName = <String, File>{};
+    await for (final entity in colecao.pasta.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final filename = entity.uri.pathSegments.last;
+      final ext = filename.contains('.') ? filename.substring(filename.lastIndexOf('.')).toLowerCase() : '';
+      if (extensoesImagem.contains(ext)) imagesByName[filename.toLowerCase()] = entity;
+    }
+    final collectionName = (metadata['name'] ?? colecao.nome).toString();
+    final cartas = <Carta>[];
+    for (final item in payloadRaw['cards'] as List) {
+      if (item is! Map) continue;
+      final dados = Map<String, dynamic>.from(item);
+      final image = dados['image'];
+      final imageFile = image is Map ? (image['file'] ?? '').toString().trim() : '';
+      final imageName = imageFile.replaceAll('\\', '/').split('/').last;
+      final imagePath = imageName.isEmpty ? null : imagesByName[imageName.toLowerCase()];
+      dados['collectionId'] = id;
+      dados['collectionName'] = collectionName;
+      if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') {
+        dados.remove('supertype');
+      }
+      dados['numberSort'] ??= int.tryParse((dados['number'] ?? '').toString().split('/').first);
+      dados['file'] = imageName;
+      dados['language'] = 'Japanese';
+      cartas.add(Carta(
+        nome: (dados['name'] ?? '').toString(),
+        arquivo: imagePath ?? File('/__tcg_missing_jp_image__/' + (imageName.isEmpty ? (dados['id'] ?? 'unknown').toString() : imageName)),
+        dados: dados,
+        collectionName: collectionName,
+        collectionId: id,
+      ));
+    }
+    _ordenarCartas(cartas);
+    return cartas;
+  }
+
   Future<void> carregarColecoes() async {
     setState(() { carregando = true; erroMsg = ''; });
     try {
@@ -166,6 +323,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (mounted) setState(() { erroMsg = 'Permissão de acesso aos arquivos não concedida.'; carregando = false; });
         return;
       }
+      if (_bibliotecaJapan) {
+        await _carregarColecoesJapan();
+        return;
+      }
+
       final pastaBase = Directory('/sdcard/meuapp');
       if (!await pastaBase.exists()) throw Exception('Pasta /sdcard/meuapp não encontrada.');
       String normalizarNome(String valor) => valor.toLowerCase().replaceAll('á','a').replaceAll('à','a').replaceAll('ã','a').replaceAll('â','a').replaceAll('é','e').replaceAll('ê','e').replaceAll('í','i').replaceAll('ó','o').replaceAll('ô','o').replaceAll('õ','o').replaceAll('ú','u').replaceAll('ç','c').trim();
@@ -302,7 +464,13 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   Future<List<Carta>> _carregarCartasDaColecao(Colecao colecao) async {
     final id = colecao.nome.split('_').first;
-    if (_cartasPorColecao.containsKey(id)) return _cartasPorColecao[id]!;
+    final cacheKey = (_bibliotecaJapan ? 'jp:' : 'int:') + id;
+    if (_cartasPorColecao.containsKey(cacheKey)) return _cartasPorColecao[cacheKey]!;
+    if (_bibliotecaJapan) {
+      final cartasJapan = await _carregarCartasJapan(colecao);
+      _cartasPorColecao[cacheKey] = cartasJapan;
+      return cartasJapan;
+    }
 
     final indice = await _carregarIndiceCartas();
     final imagensPorNome = <String, File>{};
@@ -366,7 +534,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
 
     _ordenarCartas(cartas);
-    _cartasPorColecao[id] = cartas;
+    _cartasPorColecao[cacheKey] = cartas;
     return cartas;
   }
 
@@ -782,6 +950,20 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   Future<void>? _preparacaoBuscaGlobal;
 
   Future<void> _montarCacheBuscaGlobal() async {
+    final modoAtual = _bibliotecaJapan ? 'jp' : 'int';
+    if (_bibliotecaJapan) {
+      final cartasJapan = <Carta>[];
+      for (final colecao in colecoes) {
+        await Future<void>.delayed(Duration.zero);
+        if (!mounted || !_bibliotecaJapan) return;
+        cartasJapan.addAll(await _carregarCartasDaColecao(colecao));
+      }
+      if (_bibliotecaJapan) {
+        _cartasBuscaGlobalCache = cartasJapan;
+        _modoCartasBuscaGlobalCache = modoAtual;
+      }
+      return;
+    }
     final indiceCompleto = await _carregarIndiceCartas();
     if (_cartasBuscaGlobalCache == null) {
     final colecoesPorId = <String, Colecao>{
@@ -867,11 +1049,20 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       };
       cartasPreparadas.add(Carta(nome: nome.isEmpty ? slug : nome, arquivo: entry.value, dados: dados, collectionName: nomeColecao, collectionId: id));
     }
-    _cartasBuscaGlobalCache = cartasPreparadas;
+    if ((_bibliotecaJapan ? 'jp' : 'int') == modoAtual) {
+      _cartasBuscaGlobalCache = cartasPreparadas;
+      _modoCartasBuscaGlobalCache = modoAtual;
+    }
     }
   }
 
   Future<void> _prepararCacheBuscaGlobal() {
+    final modoAtual = _bibliotecaJapan ? 'jp' : 'int';
+    if (_modoCartasBuscaGlobalCache != modoAtual) {
+      _cartasBuscaGlobalCache = null;
+      _preparacaoBuscaGlobal = null;
+      _modoCartasBuscaGlobalCache = modoAtual;
+    }
     if (_cartasBuscaGlobalCache != null) return Future<void>.value();
     return _preparacaoBuscaGlobal ??= _montarCacheBuscaGlobal();
   }
@@ -1237,7 +1428,26 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       },
       child: Scaffold(
       appBar: AppBar(
-        title: Text(selecionada == null ? 'Cartas' : selecionada.nome),
+        title: Text(selecionada == null ? (_bibliotecaJapan ? 'Japan' : 'Internacional') : selecionada.nome),
+        bottom: selecionada == null
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment<String>(value: 'Internacional', label: Text('Internacional')),
+                      ButtonSegment<String>(value: 'Japan', label: Text('Japan')),
+                    ],
+                    selected: {_bibliotecaJapan ? 'Japan' : 'Internacional'},
+                    onSelectionChanged: (values) {
+                      if (values.isNotEmpty) _trocarBiblioteca(values.first);
+                    },
+                  ),
+                ),
+              )
+            : null,
         actions: [
           IconButton(tooltip: 'Pesquisa global', onPressed: _abrirBuscaGlobal, icon: const Icon(Icons.manage_search)),
           if (selecionada != null)
