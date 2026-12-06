@@ -1413,9 +1413,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final nomeBusca = _texto(carta.dados, 'name').replaceAll(RegExp(r'\\([^)]*\\)'), ' ');
       final raridadeBusca = _bibliotecaJapan ? _raridadeDaCarta(carta) : '';
       nomesPesquisa[carta] = _normalizarChave('$nomeBusca $raridadeBusca');
-      numerosPesquisa[carta] = int.tryParse(
-        RegExp(r'^\\d+').firstMatch(_texto(carta.dados, 'number'))?.group(0) ?? '',
-      ) ?? 999999;
+      numerosPesquisa[carta] = int.tryParse(_texto(carta.dados, 'number').split('/').first.trim()) ?? 999999;
       if (i > 0 && i % 500 == 0) {
         await Future<void>.delayed(Duration.zero);
         if (!mounted) return;
@@ -1440,8 +1438,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         'colorless', 'incolor',
       };
       final ehBuscaTipo = tiposConhecidos.contains(termo);
-      final ehBuscaNumero =
-          RegExp(r'^\\d+(?:\\s*/\\s*\\d+)?$').hasMatch(texto.trim());
+      final ehBuscaNumero = _bibliotecaJapan
+          ? RegExp(r'^[0-9]+(?:[ ]*/[ ]*[0-9]+)?$').hasMatch(texto.trim())
+          : RegExp(r'^\\d+(?:\\s*/\\s*\\d+)?$').hasMatch(texto.trim());
 
       final nomesEncontrados = <Carta>[];
       if (!ehBuscaTipo && !ehBuscaNumero) {
@@ -1476,7 +1475,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         } else if (ehBuscaNumero) {
           final numero = _texto(carta.dados, 'number').trim();
           final numeroDigitado = texto.trim();
-          if (_normalizarChave(numero) != termo &&
+          if (_bibliotecaJapan) {
+            if (numero != numeroDigitado && !numero.startsWith(numeroDigitado + '/')) continue;
+          } else if (_normalizarChave(numero) != termo &&
               !RegExp('^' + RegExp.escape(numeroDigitado) + r'(?:\\s*/|\\s|$)')
                   .hasMatch(numero)) continue;
         } else if (nomesEncontrados.isNotEmpty) {
