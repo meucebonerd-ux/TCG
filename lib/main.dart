@@ -98,6 +98,8 @@ class ColecoesScreen extends StatefulWidget {
 
 class _ColecoesScreenState extends State<ColecoesScreen> {
   List<Colecao> colecoes = [];
+  bool _japanMode = false;
+  bool get _bibliotecaJapan => _japanMode;
   Colecao? colecaoSelecionada;
   bool carregando = true;
   bool carregandoColecao = false;
