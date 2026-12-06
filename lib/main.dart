@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:file_picker/file_picker.dart';
 import 'services/collection_import_service.dart';
+import 'services/japan_metadata_sync.dart';
 import 'screens/limitless_tournaments_screen.dart';
 
 const String raizColecoes = '/sdcard/meuapp/tcg físico';
@@ -384,6 +385,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   }
 
   final Map<String, DateTime?> _datasJapanPorId = {};
+  final Set<String> _sincronizacoesJapanAtivas = {};
 
   Future<void> _trocarBiblioteca(String biblioteca) async {
     final japan = biblioteca == 'Japan';
@@ -507,7 +509,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final imagePath = imageName.isEmpty ? null : imagesByName[imageName.toLowerCase()];
       dados['collectionId'] = id;
       dados['collectionName'] = collectionName;
-      dados['supertype'] ??= 'Unknown';
+      if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') {
+        dados.remove('supertype');
+      }
       dados['numberSort'] ??= int.tryParse((dados['number'] ?? '').toString().split('/').first);
       dados['file'] = imageName;
       dados['language'] = 'Japanese';
@@ -519,12 +523,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         collectionId: id,
       ));
     }
-    cartas.sort((a, b) {
-      final nA = int.tryParse((a.dados?['number'] ?? '').toString().split('/').first) ?? 999999;
-      final nB = int.tryParse((b.dados?['number'] ?? '').toString().split('/').first) ?? 999999;
-      if (nA != nB) return nA.compareTo(nB);
-      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
-    });
+    _ordenarCartas(cartas);
     return cartas;
   }
 
@@ -835,8 +834,78 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     try {
       final cartas = await _carregarCartasDaColecao(colecao);
       if (!mounted) return;
-      setState(() { colecaoSelecionada = Colecao(nome: colecao.nome, pasta: colecao.pasta, cartas: cartas, logo: colecao.logo, logoAsset: colecao.logoAsset, ano: colecao.ano, totalCartas: colecao.totalCartas); carregandoColecao = false; });
-    } catch (e) { if (mounted) setState(() { carregandoColecao = false; erroMsg = 'Erro ao abrir coleção: $e'; }); }
+      setState(() {
+        colecaoSelecionada = Colecao(
+          nome: colecao.nome,
+          pasta: colecao.pasta,
+          cartas: cartas,
+          logo: colecao.logo,
+          logoAsset: colecao.logoAsset,
+          ano: colecao.ano,
+          totalCartas: colecao.totalCartas,
+        );
+        carregandoColecao = false;
+      });
+      if (_bibliotecaJapan) {
+        unawaited(_sincronizarMetadadosJapan(colecao));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          carregandoColecao = false;
+          erroMsg = 'Erro ao abrir coleção: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _sincronizarMetadadosJapan(Colecao colecao) async {
+    final id = colecao.nome.split('_').first;
+    if (!_sincronizacoesJapanAtivas.add(id)) return;
+    try {
+      final resultado = await JapanMetadataSync.syncCollection(
+        cardsFile: File('${colecao.pasta.path}/cartas.json'),
+        collectionId: id,
+      );
+      final atualizadas = resultado['updated'] ?? 0;
+      if (atualizadas <= 0) return;
+
+      final cartas = await _carregarCartasJapan(colecao);
+      _ordenarCartas(cartas);
+      _cartasPorColecao['jp:$id'] = cartas;
+      _cartasBuscaGlobalCache = null;
+      _modoCartasBuscaGlobalCache = null;
+      _preparacaoBuscaGlobal = null;
+
+      if (!mounted || !_bibliotecaJapan) return;
+      final selecionada = colecaoSelecionada;
+      if (selecionada != null && selecionada.nome.split('_').first == id) {
+        setState(() {
+          colecaoSelecionada = Colecao(
+            nome: selecionada.nome,
+            pasta: selecionada.pasta,
+            cartas: cartas,
+            logo: selecionada.logo,
+            logoAsset: selecionada.logoAsset,
+            ano: selecionada.ano,
+            totalCartas: selecionada.totalCartas,
+          );
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Metadados online atualizados: $atualizadas cartas. '
+            'Os dados foram salvos para uso offline.',
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Sincronização online JP não concluída: $e');
+    } finally {
+      _sincronizacoesJapanAtivas.remove(id);
+    }
   }
   String _arquivoDaCarta(Map<String, dynamic>? dados) {
     final direto = _texto(dados, 'file').trim();
