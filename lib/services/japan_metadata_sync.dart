@@ -357,14 +357,14 @@ class JapanMetadataSync {
     ).firstMatch(body);
     if (retreat != null) {
       final costText = retreat.group(1)!.trim();
-      if (costText.isNotEmpty && costText != '—' && costText != '-') {
-        result['retreatCost'] = RegExp(r'\b(Colorless|Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal)\b', caseSensitive: false)
-            .allMatches(costText)
-            .map((match) => match.group(1))
-            .whereType<String>()
-            .toList();
-      } else {
+      if (costText == '—' || costText == '-') {
         result['retreatCost'] = <String>[];
+      } else if (costText.isNotEmpty) {
+        final costs = RegExp(
+          r'\b(Colorless|Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal)\b',
+          caseSensitive: false,
+        ).allMatches(costText).map((match) => match.group(1)).whereType<String>().toList();
+        if (costs.isNotEmpty) result['retreatCost'] = costs;
       }
     }
 
