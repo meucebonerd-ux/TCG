@@ -8,7 +8,6 @@ import 'package:http/http.dart' as http;
 /// Completa somente os metadados ausentes das cartas japonesas.
 /// Não baixa imagens e grava os resultados no próprio cartas.json.
 class JapanMetadataSync {
-  static const String _base = 'https://www.tcgcollector.com';
   static const int _workers = 3;
   static const int _saveEvery = 4;
 
@@ -148,17 +147,17 @@ class JapanMetadataSync {
   static Map<String, dynamic> _extractMetadata(String source) {
     final document = html_parser.parse(source);
     final body = (document.body?.text ?? '')
-        .replaceAll(RegExp(r'\\s+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final lower = body.toLowerCase();
     final result = <String, dynamic>{};
 
     String? supertype;
-    if (RegExp(r'\\bpok[eé]mon\\b', caseSensitive: false).hasMatch(body)) {
+    if (RegExp(r'\bpok[eé]mon\b', caseSensitive: false).hasMatch(body)) {
       supertype = 'Pokemon';
-    } else if (RegExp(r'\\btrainer\\b', caseSensitive: false).hasMatch(body)) {
+    } else if (RegExp(r'\btrainer\b', caseSensitive: false).hasMatch(body)) {
       supertype = 'Trainer';
-    } else if (RegExp(r'\\benergy\\b', caseSensitive: false).hasMatch(body)) {
+    } else if (RegExp(r'\benergy\b', caseSensitive: false).hasMatch(body)) {
       supertype = 'Energy';
     }
     if (supertype != null) result['supertype'] = supertype;
@@ -194,20 +193,20 @@ class JapanMetadataSync {
     }
     if (types.isNotEmpty) result['types'] = types;
 
-    final hp = RegExp(r'\\bHP\\s*(\\d+)\\b', caseSensitive: false)
+    final hp = RegExp(r'\bHP\s*(\d+)\b', caseSensitive: false)
         .firstMatch(body);
     if (hp != null) result['hitPoints'] = int.tryParse(hp.group(1)!);
 
     if (supertype == 'Pokemon') {
       final stage = RegExp(
-        r'\\b(Basic|Stage\\s*1|Stage\\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\\b',
+        r'\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\b',
         caseSensitive: false,
       ).firstMatch(body);
       if (stage != null) {
-        result['stage'] = stage.group(1)!.replaceAll(RegExp(r'\\s+'), ' ');
+        result['stage'] = stage.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
       }
       final evolves = RegExp(
-        r'Evolves from\\s+(.+?)(?=\\s+(?:Weakness|Resistance|Retreat Cost|Expansion|Card number|Illustrators)\\b|$)',
+        r'Evolves from\s+(.+?)(?=\s+(?:Weakness|Resistance|Retreat Cost|Expansion|Card number|Illustrators)\b|$)',
         caseSensitive: false,
       ).firstMatch(body);
       if (evolves != null) {
@@ -240,7 +239,7 @@ class JapanMetadataSync {
     }
 
     final weakness = RegExp(
-      r'Weakness\\s+([A-Za-z]+)\\s*[×x]?\\s*(\\d+)?',
+      r'Weakness\s+([A-Za-z]+)\s*[×x]?\s*(\d+)?',
       caseSensitive: false,
     ).firstMatch(body);
     if (weakness != null) {
@@ -250,7 +249,7 @@ class JapanMetadataSync {
       };
     }
     final resistance = RegExp(
-      r'Resistance\\s+([A-Za-z]+)\\s*[−-]?\\s*(\\d+)?',
+      r'Resistance\s+([A-Za-z]+)\s*[−-]?\s*(\d+)?',
       caseSensitive: false,
     ).firstMatch(body);
     if (resistance != null) {
@@ -261,13 +260,13 @@ class JapanMetadataSync {
     }
 
     final retreat = RegExp(
-      r'Retreat Cost\\s+(.*?)\\s+Expansion',
+      r'Retreat Cost\s+(.*?)\s+Expansion',
       caseSensitive: false,
     ).firstMatch(body);
     if (retreat != null) {
       final costText = retreat.group(1)!.trim();
       if (costText.isNotEmpty && costText != '—' && costText != '-') {
-        result['retreatCost'] = RegExp(r'\\b(Colorless|Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal)\\b', caseSensitive: false)
+        result['retreatCost'] = RegExp(r'\b(Colorless|Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal)\b', caseSensitive: false)
             .allMatches(costText)
             .map((match) => match.group(1))
             .whereType<String>()
@@ -277,12 +276,12 @@ class JapanMetadataSync {
       }
     }
 
-    final pokedex = RegExp(r'Pok[eé]dex\\s+#?(\\d+)', caseSensitive: false)
+    final pokedex = RegExp(r'Pok[eé]dex\s+#?(\d+)', caseSensitive: false)
         .firstMatch(body);
     if (pokedex != null) {
       result['pokedexNumber'] = int.tryParse(pokedex.group(1)!);
     }
-    final regulation = RegExp(r'Regulation mark\\s+([A-Z])')
+    final regulation = RegExp(r'Regulation mark\s+([A-Z])')
         .firstMatch(body);
     if (regulation != null) result['regulationMark'] = regulation.group(1);
 
