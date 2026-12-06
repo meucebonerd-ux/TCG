@@ -87,7 +87,9 @@ function extractMetadata(html, card, collection) {
   const stageMatch = stageText.match(/\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\b/i);
   const stage = stageMatch ? stageMatch[1].replace(/\s+/g, " ") : null;
 
-  const typeCandidates = $("#card-energy-types [title], #card-energy-types [alt], #card-energy-types img")
+  // O ícone principal fica no próprio link #card-energy-types;
+  // os descendentes incluem apenas elementos internos desse ícone.
+  const typeCandidates = $("#card-energy-types, #card-energy-types [title], #card-energy-types [alt], #card-energy-types img")
     .map((_, el) => [$(el).attr("title"), $(el).attr("alt")].filter(Boolean).join(" "))
     .get();
   const types = [];
