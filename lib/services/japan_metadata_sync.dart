@@ -191,7 +191,6 @@ class JapanMetadataSync {
     final body = (document.body?.text ?? '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    final lower = body.toLowerCase();
     final result = <String, dynamic>{};
 
     final heading = document.querySelector('h1')?.text.trim() ?? '';
@@ -256,14 +255,14 @@ class JapanMetadataSync {
       final stage = RegExp(
         r'\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\b',
         caseSensitive: false,
-      ).firstMatch(body);
+      ).firstMatch(details);
       if (stage != null) {
         result['stage'] = stage.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
       }
       final evolves = RegExp(
         r'Evolves from\s+(.+?)(?=\s+(?:Weakness|Resistance|Retreat Cost|Expansion|Card number|Illustrators)\b|$)',
         caseSensitive: false,
-      ).firstMatch(body);
+      ).firstMatch(details);
       if (evolves != null) {
         result['evolvesFrom'] = evolves.group(1)!.trim();
       }
