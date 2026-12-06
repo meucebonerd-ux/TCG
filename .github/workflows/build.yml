@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: ["main", "fix/legacy-order-global-search", "feature/limitless-integration", "feature/collection-auto-import", "fix/release-1.0.3-fast-startup"]
+    branches: ["main", "fix/legacy-order-global-search", "feature/limitless-integration", "feature/collection-auto-import", "fix/release-1.0.3-fast-startup", "feature/japan-library-v2"]
   pull_request:
     branches: ["main", "feature/limitless-integration"]
   workflow_dispatch:
