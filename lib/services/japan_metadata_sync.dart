@@ -87,11 +87,44 @@ class JapanMetadataSync {
       return writeQueue;
     }
 
+    // Uma única consulta inicial evita disparar dezenas de timeouts quando
+    // o aparelho está offline ou o site bloqueia requisições diretas.
+    final firstCard = cards[tasks.first];
+    try {
+      final firstResponse = await http
+          .get(Uri.parse(firstCard['url'].toString()), headers: _headers)
+          .timeout(const Duration(seconds: 8));
+      if (firstResponse.statusCode != 200) {
+        return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
+      }
+      final firstFields = _extractMetadata(firstResponse.body);
+      if (firstFields.isEmpty) {
+        return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
+      }
+      firstCard.addAll(firstFields);
+      firstCard['collectionId'] = collectionId;
+      firstCard['metadataSource'] = 'TCG Collector';
+      firstCard['metadataFetchedAt'] = DateTime.now().toUtc().toIso8601String();
+      final firstSupertype = (firstFields['supertype'] ?? '').toString();
+      final firstTypes = firstFields['types'];
+      firstCard['metadataStatus'] = firstSupertype.isNotEmpty &&
+              (firstSupertype != 'Pokemon' ||
+                  (firstTypes is List && firstTypes.isNotEmpty))
+          ? 'complete'
+          : 'partial';
+      updated++;
+      completed++;
+      await persist();
+    } catch (_) {
+      return {'updated': 0, 'pending': cards.length, 'failed': tasks.length};
+    }
+
+    final remainingTasks = tasks.skip(1).toList();
     Future<void> worker() async {
       while (true) {
         final taskPosition = cursor++;
-        if (taskPosition >= tasks.length) return;
-        final cardIndex = tasks[taskPosition];
+        if (taskPosition >= remainingTasks.length) return;
+        final cardIndex = remainingTasks[taskPosition];
         final card = cards[cardIndex];
         try {
           final uri = Uri.parse(card['url'].toString());
@@ -132,8 +165,10 @@ class JapanMetadataSync {
     }
 
     await Future.wait(
-      List.generate(_workers < tasks.length ? _workers : tasks.length,
-          (_) => worker()),
+      List.generate(
+        _workers < remainingTasks.length ? _workers : remainingTasks.length,
+        (_) => worker(),
+      ),
     );
     await persist();
 
