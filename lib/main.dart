@@ -930,9 +930,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     if (subtipo.contains('pokemon tool') ||
         subtipo.contains('tool') ||
         subtipo.contains('ferramenta')) return 3;
-    if (subtipo.contains('item') || subtipo.contains('item')) return 0;
-    // Em índices antigos, cartas de Treinador sem subtipo explícito
-    // são tratadas como Itens para não misturá-las aos demais grupos.
+    if (subtipo.contains('item')) return 0;
+    // Cartas japonesas sem subtipo não devem ser presumidas como Itens.
+    if (carta.dados?['language']?.toString().toLowerCase() == 'japanese' &&
+        subtipo.isEmpty) return 4;
+    // Compatibilidade com índices internacionais antigos.
     return 0;
   }
 
@@ -1169,6 +1171,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final temEvolucaoPokemon = _texto(dados, 'evolvesFrom').trim().isNotEmpty;
     if (temTipo || estagiosPokemon.contains(stage) || temEvolucaoPokemon) {
       return 'Pokémon';
+    }
+    // Os arquivos JP atuais podem não conter classificação. Mantém essas
+    // cartas separadas, sem inventar que sejam Treinadores ou Itens.
+    if (carta.dados?['language']?.toString().toLowerCase() == 'japanese') {
+      return 'Sem classificação';
     }
     return 'Treinador / não identificado';
   }
