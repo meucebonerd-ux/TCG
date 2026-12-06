@@ -18,8 +18,8 @@ const cheerio = require("cheerio");
 
 const ROOT = process.env.JP_ROOT || "/storage/emulated/0/meuapp/tcg jp";
 const BASE = "https://www.tcgcollector.com";
-const WAIT_MS = Number(process.env.JP_WAIT_MS || 900);
-const RETRY_MS = Number(process.env.JP_RETRY_MS || 5000);
+const WAIT_MS = Number(process.env.JP_WAIT_MS ?? 100);
+const RETRY_MS = Number(process.env.JP_RETRY_MS || 3000);
 const REQUEST_TIMEOUT = Number(process.env.JP_TIMEOUT || 90000);
 const dryRun = process.argv.includes("--dry-run");
 const collectionArg = process.argv.find(v => v.startsWith("--collection="))?.split("=")[1] || null;
@@ -71,55 +71,56 @@ function canonicalTypes($, text) {
 
 function extractMetadata(html, card, collection) {
   const $ = cheerio.load(html);
-  const cardRoot = $("main").first().length ? $("main").first() : $(".card-details, .card-detail, .card-info, .card-page").first();
-  const body = (cardRoot.length ? cardRoot.text() : $("body").text()).replace(/\s+/g, " ").trim();
-  const normalized = normalize(body);
+  // Extrai somente os elementos da área de metadados da carta.
+  const metadata = $("#card-info-header-metadata");
+  const body = metadata.text().replace(/\\s+/g, " ").trim();
   const title = $("h1").first().text().trim()
     || $('meta[property="og:title"]').attr("content")
     || $("title").text().trim()
     || card.name
     || "";
-  const types = canonicalTypes($, body);
 
-  // Procura sinais próprios da carta, evitando classificar só pela navegação.
-  const stageMatch = body.match(/\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\s*(?:Pok[eé]mon)?\b/i);
-  const stage = stageMatch ? stageMatch[1].replace(/\s+/g, " ") : null;
-  const evolvesMatch = body.match(/Evolves\s+from\s+([A-Za-z0-9'’ .-]+?)(?=\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card number|Illustrator)\b|$)/i);
-  const evolvesFrom = evolvesMatch ? evolvesMatch[1].trim().replace(/[.,;]+$/, "") : null;
-  const hasHp = /\b\d{1,4}\s*HP\b/i.test(body);
-  const hasTrainer = /\btrainer\b/i.test(body);
-  const hasEnergy = /\b(?:basic|special)\s+energy\b/i.test(body);
-  const hasPokemon = /\bpok[eé]mon\b/i.test(body);
+  const categoryLabels = $("#card-type-containers .card-type-container")
+    .map((_, el) => $(el).text().trim()).get();
+  const stageText = $("#card-evolution-status").text().replace(/\\s+/g, " ").trim();
+  const stageMatch = stageText.match(/\\b(Basic|Stage\\s*1|Stage\\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\\b/i);
+  const stage = stageMatch ? stageMatch[1].replace(/\\s+/g, " ") : null;
 
+  const typeCandidates = $("#card-energy-types [title], #card-energy-types [alt], #card-energy-types img")
+    .map((_, el) => [$(el).attr("title"), $(el).attr("alt")].filter(Boolean).join(" "))
+    .get();
+  const types = [];
+  for (const [canonical, aliases] of TYPES) {
+    if (typeCandidates.some(value => aliases.some(alias => normalize(value) === normalize(alias)))) {
+      types.push(canonical);
+    }
+  }
+
+  const superLabel = categoryLabels.join(" ").toLowerCase();
   let supertype = null;
-  if (hasTrainer && !hasEnergy) supertype = "Trainer";
-  else if (hasEnergy) supertype = "Energy";
-  else if (hasPokemon && (stage || hasHp || evolvesFrom || types.length)) supertype = "Pokemon";
-  else if (stage || hasHp || evolvesFrom) supertype = "Pokemon";
+  if (superLabel.includes("pokemon")) supertype = "Pokemon";
+  else if (superLabel.includes("trainer")) supertype = "Trainer";
+  else if (superLabel.includes("energy")) supertype = "Energy";
+
+  const fullText = $("body").text().replace(/\\s+/g, " ").trim();
+  const evolvesMatch = fullText.match(/Evolves\\s+from\\s+([A-Za-z0-9'’ .-]+?)(?=\\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card number|Illustrator)\\b|$)/i);
+  const evolvesFrom = evolvesMatch ? evolvesMatch[1].trim().replace(/[.,;]+$/, "") : null;
 
   let trainerSubtype = null;
   if (supertype === "Trainer") {
-    if (/pokemon tool/i.test(body)) trainerSubtype = "Pokemon Tool";
-    else if (/\bstadium\b/i.test(body)) trainerSubtype = "Stadium";
-    else if (/\bsupporter\b/i.test(body)) trainerSubtype = "Supporter";
-    else if (/\bitem\b/i.test(body)) trainerSubtype = "Item";
+    const trainerText = fullText.toLowerCase();
+    if (/pokemon tool/.test(trainerText)) trainerSubtype = "Pokemon Tool";
+    else if (/\\bstadium\\b/.test(trainerText)) trainerSubtype = "Stadium";
+    else if (/\\bsupporter\\b/.test(trainerText)) trainerSubtype = "Supporter";
+    else if (/\\bitem\\b/.test(trainerText)) trainerSubtype = "Item";
   }
 
   let energyCategory = null;
   let energyType = null;
   if (supertype === "Energy") {
-    if (/special energy/i.test(body)) energyCategory = "Special";
-    else if (/basic energy/i.test(body)) energyCategory = "Basic";
+    if (/special energy/i.test(fullText)) energyCategory = "Special";
+    else if (/basic energy/i.test(fullText)) energyCategory = "Basic";
     energyType = types[0] || null;
-    if (!energyType) {
-      const energyName = normalize(title);
-      for (const [type, aliases] of TYPES) {
-        if (aliases.some(alias => energyName.includes(normalize(alias)))) {
-          energyType = type;
-          break;
-        }
-      }
-    }
   }
 
   const numberMatch = body.match(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/);
