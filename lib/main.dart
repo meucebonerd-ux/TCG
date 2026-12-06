@@ -1185,6 +1185,10 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
 
     final supertype = _normalizarChave(_texto(dados, 'supertype'));
+    if (carta.dados?['language']?.toString().toLowerCase() == 'japanese' &&
+        (supertype.isEmpty || supertype == 'unknown')) {
+      return 'Metadados pendentes';
+    }
     final energyType = _texto(dados, 'energyType').trim();
     final energyCategory = _texto(dados, 'energyCategory').trim();
     final nome = _normalizarChave(
