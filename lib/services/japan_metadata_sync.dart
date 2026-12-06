@@ -107,11 +107,14 @@ class JapanMetadataSync {
       firstCard['metadataFetchedAt'] = DateTime.now().toUtc().toIso8601String();
       final firstSupertype = (firstFields['supertype'] ?? '').toString();
       final firstTypes = firstFields['types'];
-      firstCard['metadataStatus'] = firstSupertype.isNotEmpty &&
-              (firstSupertype != 'Pokemon' ||
-                  (firstTypes is List && firstTypes.isNotEmpty))
-          ? 'complete'
-          : 'partial';
+      final firstClassified = firstSupertype == 'Pokemon'
+          ? firstTypes is List && firstTypes.isNotEmpty
+          : firstSupertype == 'Trainer'
+              ? (firstFields['trainerSubtype'] ?? '').toString().isNotEmpty
+              : firstSupertype == 'Energy'
+                  ? (firstFields['energyCategory'] ?? '').toString().isNotEmpty
+                  : false;
+      firstCard['metadataStatus'] = firstClassified ? 'complete' : 'partial';
       updated++;
       completed++;
       await persist();
@@ -148,9 +151,13 @@ class JapanMetadataSync {
           card['metadataFetchedAt'] = DateTime.now().toUtc().toIso8601String();
           final supertype = (fields['supertype'] ?? '').toString();
           final types = fields['types'];
-          final classified = supertype.isNotEmpty &&
-              (supertype != 'Pokemon' ||
-                  (types is List && types.isNotEmpty));
+          final classified = supertype == 'Pokemon'
+              ? types is List && types.isNotEmpty
+              : supertype == 'Trainer'
+                  ? (fields['trainerSubtype'] ?? '').toString().isNotEmpty
+                  : supertype == 'Energy'
+                      ? (fields['energyCategory'] ?? '').toString().isNotEmpty
+                      : false;
           card['metadataStatus'] = classified ? 'complete' : 'partial';
           updated++;
         } catch (_) {
@@ -188,12 +195,12 @@ class JapanMetadataSync {
     final result = <String, dynamic>{};
 
     String? supertype;
-    if (RegExp(r'\bpok[eé]mon\b', caseSensitive: false).hasMatch(body)) {
-      supertype = 'Pokemon';
-    } else if (RegExp(r'\btrainer\b', caseSensitive: false).hasMatch(body)) {
+    if (RegExp(r'\btrainer\b', caseSensitive: false).hasMatch(body)) {
       supertype = 'Trainer';
     } else if (RegExp(r'\benergy\b', caseSensitive: false).hasMatch(body)) {
       supertype = 'Energy';
+    } else if (RegExp(r'\bpok[eé]mon\b', caseSensitive: false).hasMatch(body)) {
+      supertype = 'Pokemon';
     }
     if (supertype != null) result['supertype'] = supertype;
 
