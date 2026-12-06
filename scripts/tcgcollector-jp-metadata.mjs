@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+/**
+ * Enriquece cartas.json das coleções japonesas com classificação local.
+ * Não baixa imagens. Não altera colecao.json. Não é executado pelo aplicativo.
+ *
+ * Execução no Termux, dentro de ~/ghostfetch-investigacao:
+ * node ~/TCG-reindexacao/scripts/tcgcollector-jp-metadata.mjs
+ * node ~/TCG-reindexacao/scripts/tcgcollector-jp-metadata.mjs --collection=111254
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const require = createRequire(path.join(process.cwd(), "package.json"));
+const { GhostClient } = require("ghostfetch");
+const cheerio = require("cheerio");
+
+const ROOT = process.env.JP_ROOT || "/storage/emulated/0/meuapp/tcg jp";
+const BASE = "https://www.tcgcollector.com";
+const WAIT_MS = Number(process.env.JP_WAIT_MS || 900);
+const RETRY_MS = Number(process.env.JP_RETRY_MS || 5000);
+const REQUEST_TIMEOUT = Number(process.env.JP_TIMEOUT || 90000);
+const dryRun = process.argv.includes("--dry-run");
+const collectionArg = process.argv.find(v => v.startsWith("--collection="))?.split("=")[1] || null;
+const limitArg = process.argv.find(v => v.startsWith("--limit="))?.split("=")[1];
+const limit = limitArg ? Math.max(1, Number(limitArg)) : Infinity;
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const normalize = value => String(value ?? "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const TYPES = [
+  ["Grass", ["grass", "plant", "grama"]],
+  ["Fire", ["fire", "flame", "fogo"]],
+  ["Water", ["water", "aqua", "agua"]],
+  ["Lightning", ["lightning", "electric", "electricity", "raio", "eletrico"]],
+  ["Psychic", ["psychic", "psy", "psiquico"]],
+  ["Fighting", ["fighting", "martial", "lutador"]],
+  ["Darkness", ["darkness", "dark", "sombrio"]],
+  ["Metal", ["metal", "steel", "aco", "metalico"]],
+  ["Fairy", ["fairy", "fada"]],
+  ["Dragon", ["dragon", "dragao"]],
+  ["Colorless", ["colorless", "normal", "incolor"]]
+];
+
+function canonicalTypes($, text) {
+  const found = [];
+  const candidates = [];
+  $("[alt], [title], [aria-label], [data-type], [class*='type'], img").each((_, el) => {
+    const node = $(el);
+    candidates.push([
+      node.attr("alt"), node.attr("title"), node.attr("aria-label"),
+      node.attr("data-type"), node.attr("class"), node.attr("src")
+    ].filter(Boolean).join(" "));
+  });
+  candidates.push(text);
+  for (const [canonical, aliases] of TYPES) {
+    if (candidates.some(value => {
+      const n = normalize(value);
+      return aliases.some(alias => {
+        const a = normalize(alias);
+        return a && (n === a || n.split(" ").includes(a) || n.includes(a + " type"));
+      });
+    })) found.push(canonical);
+  }
+  return found;
+}
+
+function extractMetadata(html, card, collection) {
+  const $ = cheerio.load(html);
+  const body = $("body").text().replace(/\s+/g, " ").trim();
+  const normalized = normalize(body);
+  const title = $("h1").first().text().trim()
+    || $('meta[property="og:title"]').attr("content")
+    || $("title").text().trim()
+    || card.name
+    || "";
+  const types = canonicalTypes($, body);
+
+  // Procura sinais próprios da carta, evitando classificar só pela navegação.
+  const stageMatch = body.match(/\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\s*(?:Pok[eé]mon)?\b/i);
+  const stage = stageMatch ? stageMatch[1].replace(/\s+/g, " ") : null;
+  const evolvesMatch = body.match(/Evolves\s+from\s+([A-Za-z0-9'’ .-]+?)(?=\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card number|Illustrator)\b|$)/i);
+  const evolvesFrom = evolvesMatch ? evolvesMatch[1].trim().replace(/[.,;]+$/, "") : null;
+  const hasHp = /\b\d{1,4}\s*HP\b/i.test(body);
+  const hasTrainer = /\btrainer\b/i.test(body);
+  const hasEnergy = /\b(?:basic|special)\s+energy\b/i.test(body);
+  const hasPokemon = /\bpok[eé]mon\b/i.test(body);
+
+  let supertype = null;
+  if (hasTrainer && !hasEnergy) supertype = "Trainer";
+  else if (hasEnergy) supertype = "Energy";
+  else if (hasPokemon && (stage || hasHp || evolvesFrom || types.length)) supertype = "Pokemon";
+  else if (stage || hasHp || evolvesFrom) supertype = "Pokemon";
+
+  let trainerSubtype = null;
+  if (supertype === "Trainer") {
+    if (/pokemon tool/i.test(body)) trainerSubtype = "Pokemon Tool";
+    else if (/\bstadium\b/i.test(body)) trainerSubtype = "Stadium";
+    else if (/\bsupporter\b/i.test(body)) trainerSubtype = "Supporter";
+    else if (/\bitem\b/i.test(body)) trainerSubtype = "Item";
+  }
+
+  let energyCategory = null;
+  let energyType = null;
+  if (supertype === "Energy") {
+    if (/special energy/i.test(body)) energyCategory = "Special";
+    else if (/basic energy/i.test(body)) energyCategory = "Basic";
+    energyType = types[0] || null;
+    if (!energyType) {
+      const energyName = normalize(title);
+      for (const [type, aliases] of TYPES) {
+        if (aliases.some(alias => energyName.includes(normalize(alias)))) {
+          energyType = type;
+          break;
+        }
+      }
+    }
+  }
+
+  const numberMatch = body.match(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/);
+  const cardName = title.split("|")[0].replace(/\s*-\s*TCG Collector.*$/i, "").trim();
+  const result = {
+    ...card,
+    name: card.name || cardName,
+    number: card.number || (numberMatch ? numberMatch[1] + "/" + numberMatch[2] : null),
+    supertype: supertype || card.supertype || null,
+    types: types.length ? types : (Array.isArray(card.types) ? card.types : []),
+    stage: stage || card.stage || null,
+    evolvesFrom: evolvesFrom || card.evolvesFrom || null,
+    trainerSubtype: trainerSubtype || card.trainerSubtype || null,
+    energyCategory: energyCategory || card.energyCategory || null,
+    energyType: energyType || card.energyType || null,
+    metadataSource: "TCG Collector card page",
+    metadataUpdatedAt: new Date().toISOString()
+  };
+
+  // Não inventa categoria nem subtipo quando a página não oferece evidência.
+  if (!result.supertype) delete result.supertype;
+  if (!result.stage) delete result.stage;
+  if (!result.evolvesFrom) delete result.evolvesFrom;
+  if (!result.trainerSubtype) delete result.trainerSubtype;
+  if (!result.energyCategory) delete result.energyCategory;
+  if (!result.energyType) delete result.energyType;
+
+  result.needsReview =
+    !result.supertype ||
+    (result.supertype === "Pokemon" && (!result.types.length || !result.stage)) ||
+    (result.supertype === "Trainer" && !result.trainerSubtype) ||
+    (result.supertype === "Energy" && !result.energyCategory);
+
+  result.collectionId = String(collection.id);
+  result.collectionName = collection.name;
+  result.language = "Japanese";
+  return result;
+}
+
+function atomicSave(file, payload) {
+  const temp = file + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(payload, null, 2));
+  fs.renameSync(temp, file);
+}
+
+let client = new GhostClient({ browser: "Chrome_131", timeout: REQUEST_TIMEOUT });
+
+async function resetClient() {
+  try { await client.destroy(); } catch {}
+  client = new GhostClient({ browser: "Chrome_131", timeout: REQUEST_TIMEOUT });
+}
+
+async function getHtml(url) {
+  let attempt = 0;
+  while (true) {
+    attempt++;
+    try {
+      const response = await client.fetch(url, { headers: { Referer: BASE + "/" } });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return await response.text();
+    } catch (error) {
+      console.log("  Tentativa " + attempt + " falhou: " + error.message);
+      console.log("  Reiniciando GhostFetch; sem limite de tentativas.");
+      await resetClient();
+      await sleep(RETRY_MS);
+    }
+  }
+}
+
+function getCardUrl(card) {
+  const value = card.url || card.cardUrl || card.pageUrl || "";
+  if (!value) return "";
+  try {
+    const url = new URL(value, BASE);
+    return url.hostname.endsWith("tcgcollector.com") ? url.href : "";
+  } catch { return ""; }
+}
+
+async function processCollection(folder) {
+  const manifest = path.join(folder, "colecao.json");
+  const cardsFile = path.join(folder, "cartas.json");
+  if (!fs.existsSync(manifest) || !fs.existsSync(cardsFile)) return null;
+
+  const collection = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  const payload = JSON.parse(fs.readFileSync(cardsFile, "utf8"));
+  if (!Array.isArray(payload.cards)) throw new Error("cartas.json não contém cards[]");
+  const language = normalize(collection.language);
+  if (language !== "japanese" && language !== "jp") return null;
+  if (collectionArg && String(collection.id) !== collectionArg) return null;
+
+  console.log("\n" + collection.name + " | ID " + collection.id);
+  let processed = 0;
+  let reviewed = 0;
+  const cards = payload.cards;
+
+  for (let i = 0; i < cards.length && processed < limit; i++) {
+    const card = cards[i];
+    if (!card || typeof card !== "object") continue;
+    const url = getCardUrl(card);
+    if (!url) {
+      if (!card.needsReview) card.needsReview = true;
+      reviewed++;
+      continue;
+    }
+
+    // Pula apenas cartas já classificadas e sem pendências.
+    if (card.metadataSource && card.supertype &&
+        card.needsReview === false && !process.argv.includes("--force")) {
+      continue;
+    }
+
+    console.log("[" + (i + 1) + "/" + cards.length + "] " + (card.name || url));
+    const html = await getHtml(url);
+    const enriched = extractMetadata(html, card, collection);
+    if (enriched.needsReview) reviewed++;
+    cards[i] = enriched;
+    processed++;
+
+    if (!dryRun) {
+      payload.cards = cards;
+      payload.metadataUpdatedAt = new Date().toISOString();
+      atomicSave(cardsFile, payload);
+    }
+    await sleep(WAIT_MS);
+  }
+
+  const classified = cards.filter(card => card && card.supertype).length;
+  const report = {
+    collectionId: String(collection.id),
+    collection: collection.name,
+    totalCards: cards.length,
+    processedThisRun: processed,
+    classified,
+    pendingReview: cards.filter(card => !card || card.needsReview !== false).length,
+    dryRun
+  };
+  console.log(JSON.stringify(report, null, 2));
+  return report;
+}
+
+async function main() {
+  if (!fs.existsSync(ROOT)) throw new Error("Biblioteca japonesa não encontrada: " + ROOT);
+  const folders = fs.readdirSync(ROOT, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => path.join(ROOT, entry.name));
+  let totalProcessed = 0;
+  let totalPending = 0;
+
+  try {
+    for (const folder of folders) {
+      try {
+        const report = await processCollection(folder);
+        if (report) {
+          totalProcessed += report.processedThisRun;
+          totalPending += report.pendingReview;
+        }
+      } catch (error) {
+        console.error("ERRO em " + folder + ": " + error.message);
+      }
+    }
+  } finally {
+    try { await client.destroy(); } catch {}
+  }
+
+  console.log("\nINDEXAÇÃO JP FINALIZADA");
+  console.log("Cartas consultadas nesta execução: " + totalProcessed);
+  console.log("Cartas pendentes de revisão: " + totalPending);
+  console.log("Imagens não foram baixadas nem alteradas.");
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error => {
+    console.error("ERRO FATAL:", error);
+    process.exitCode = 1;
+  });
+}
