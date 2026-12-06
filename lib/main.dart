@@ -219,7 +219,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         final total = int.tryParse((metadata['expectedCards'] ?? '').toString()) ??
             int.tryParse((metadata['total'] ?? '').toString()) ?? 0;
         File? logo;
-        for (final filename in const ['logo.png', 'logo.webp', 'logo.jpg', 'logo.svg', 'symbol.png']) {
+        for (final filename in const ['logo.png', 'logo.webp', 'logo.jpg', 'symbol.png']) {
           final candidate = File(entity.path + '/' + filename);
           if (await candidate.exists()) { logo = candidate; break; }
         }
