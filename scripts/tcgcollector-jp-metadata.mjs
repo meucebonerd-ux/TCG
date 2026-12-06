@@ -74,7 +74,7 @@ function extractMetadata(html, card, collection) {
   const $ = cheerio.load(html);
   // Extrai somente os elementos da área de metadados da carta.
   const metadata = $("#card-info-header-metadata");
-  const body = metadata.text().replace(/\\s+/g, " ").trim();
+  const body = metadata.text().replace(/\s+/g, " ").trim();
   const title = $("h1").first().text().trim()
     || $('meta[property="og:title"]').attr("content")
     || $("title").text().trim()
@@ -83,9 +83,9 @@ function extractMetadata(html, card, collection) {
 
   const categoryLabels = $("#card-type-containers .card-type-container")
     .map((_, el) => $(el).text().trim()).get();
-  const stageText = $("#card-evolution-status").text().replace(/\\s+/g, " ").trim();
-  const stageMatch = stageText.match(/\\b(Basic|Stage\\s*1|Stage\\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\\b/i);
-  const stage = stageMatch ? stageMatch[1].replace(/\\s+/g, " ") : null;
+  const stageText = $("#card-evolution-status").text().replace(/\s+/g, " ").trim();
+  const stageMatch = stageText.match(/\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION)\b/i);
+  const stage = stageMatch ? stageMatch[1].replace(/\s+/g, " ") : null;
 
   const typeCandidates = $("#card-energy-types [title], #card-energy-types [alt], #card-energy-types img")
     .map((_, el) => [$(el).attr("title"), $(el).attr("alt")].filter(Boolean).join(" "))
@@ -103,17 +103,17 @@ function extractMetadata(html, card, collection) {
   else if (superLabel.includes("trainer")) supertype = "Trainer";
   else if (superLabel.includes("energy")) supertype = "Energy";
 
-  const fullText = $("body").text().replace(/\\s+/g, " ").trim();
-  const evolvesMatch = fullText.match(/Evolves\\s+from\\s+([A-Za-z0-9'’ .-]+?)(?=\\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card number|Illustrator)\\b|$)/i);
+  const fullText = $("body").text().replace(/\s+/g, " ").trim();
+  const evolvesMatch = fullText.match(/Evolves\s+from\s+([A-Za-z0-9'’ .-]+?)(?=\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card number|Illustrator)\b|$)/i);
   const evolvesFrom = evolvesMatch ? evolvesMatch[1].trim().replace(/[.,;]+$/, "") : null;
 
   let trainerSubtype = null;
   if (supertype === "Trainer") {
     const trainerText = fullText.toLowerCase();
     if (/pokemon tool/.test(trainerText)) trainerSubtype = "Pokemon Tool";
-    else if (/\\bstadium\\b/.test(trainerText)) trainerSubtype = "Stadium";
-    else if (/\\bsupporter\\b/.test(trainerText)) trainerSubtype = "Supporter";
-    else if (/\\bitem\\b/.test(trainerText)) trainerSubtype = "Item";
+    else if (/\bstadium\b/.test(trainerText)) trainerSubtype = "Stadium";
+    else if (/\bsupporter\b/.test(trainerText)) trainerSubtype = "Supporter";
+    else if (/\bitem\b/.test(trainerText)) trainerSubtype = "Item";
   }
 
   let energyCategory = null;
