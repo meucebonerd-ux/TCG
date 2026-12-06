@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(path.join(process.cwd(), "package.json"));
-const { GhostClient } = require("ghostfetch");
+const { GhostClient } = await import(pathToFileURL(require.resolve("ghostfetch")).href);
 const cheerio = require("cheerio");
 
 const ROOT = process.env.JP_ROOT || "/storage/emulated/0/meuapp/tcg jp";
