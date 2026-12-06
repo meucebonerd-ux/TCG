@@ -97,7 +97,7 @@ function extractMetadata(html, card, collection) {
     }
   }
 
-  const superLabel = categoryLabels.join(" ").toLowerCase();
+  const superLabel = normalize(categoryLabels.join(" "));
   let supertype = null;
   if (superLabel.includes("pokemon")) supertype = "Pokemon";
   else if (superLabel.includes("trainer")) supertype = "Trainer";
@@ -216,6 +216,7 @@ async function processCollection(folder) {
 
   console.log("\n" + collection.name + " | ID " + collection.id);
   let processed = 0;
+  let classifiedThisRun = 0;
   let reviewed = 0;
   const cards = payload.cards;
 
@@ -248,8 +249,10 @@ async function processCollection(folder) {
         const html = await getHtml(url, worker);
         const enriched = extractMetadata(html, card, collection);
         if (enriched.needsReview) reviewed++;
+        else classifiedThisRun++;
         cards[i] = enriched;
         processed++;
+        console.log("  -> " + (enriched.supertype || "sem categoria") + " | tipos: " + (enriched.types.join(", ") || "nenhum") + " | estágio: " + (enriched.stage || "não identificado") + " | " + (enriched.needsReview ? "PENDENTE" : "CLASSIFICADA"));
 
         if (!dryRun) {
           payload.cards = cards;
@@ -274,6 +277,7 @@ async function processCollection(folder) {
     totalCards: cards.length,
     processedThisRun: processed,
     classified,
+    classifiedThisRun,
     pendingReview: cards.filter(card => !card || card.needsReview !== false).length,
     dryRun
   };
