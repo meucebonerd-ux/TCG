@@ -17,10 +17,22 @@ def flutterVersionName = localProperties.getProperty('flutter.versionName') ?: '
 
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
-if (keystorePropertiesFile.exists()) {
-    keystorePropertiesFile.withReader('UTF-8') { reader ->
-        keystoreProperties.load(reader)
+if (!keystorePropertiesFile.exists()) {
+    throw new GradleException("Assinatura obrigatória ausente: android/key.properties. Não é permitido gerar APK sem a chave permanente.")
+}
+keystorePropertiesFile.withReader('UTF-8') { reader ->
+    keystoreProperties.load(reader)
+}
+
+def requiredSigningProperties = ['keyAlias', 'keyPassword', 'storeFile', 'storePassword']
+requiredSigningProperties.each { propertyName ->
+    if (!keystoreProperties.getProperty(propertyName)) {
+        throw new GradleException("Propriedade obrigatória de assinatura ausente: ${propertyName}")
     }
+}
+def permanentKeystore = file(keystoreProperties.getProperty('storeFile'))
+if (!permanentKeystore.exists()) {
+    throw new GradleException("Keystore permanente não encontrado: ${permanentKeystore}")
 }
 
 android {
@@ -51,20 +63,17 @@ android {
 
     signingConfigs {
         release {
-            if (keystorePropertiesFile.exists()) {
-                keyAlias keystoreProperties['keyAlias']
-                keyPassword keystoreProperties['keyPassword']
-                storeFile file(keystoreProperties['storeFile'])
-                storePassword keystoreProperties['storePassword']
-            }
+            keyAlias keystoreProperties['keyAlias']
+            keyPassword keystoreProperties['keyPassword']
+            storeFile permanentKeystore
+            storePassword keystoreProperties['storePassword']
         }
     }
 
     buildTypes {
         release {
-            // Builds de push usam a chave permanente fornecida pelos Secrets do GitHub.
-            // Builds de pull request sem Secrets usam debug apenas para validação de CI.
-            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
+            // Sempre usa a chave permanente. Sem ela, a configuração falha.
+            signingConfig signingConfigs.release
         }
     }
 }
