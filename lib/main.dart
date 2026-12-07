@@ -1730,7 +1730,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (_) => CartaDetalheScreen(carta: carta),
+                                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: resultados.take(80).toList(), initialIndex: index),
                                     ),
                                   );
                                 },
