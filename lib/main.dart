@@ -2039,7 +2039,7 @@ class CartasScreen extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CartaDetalheScreen(carta: carta),
+                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: colecao.cartas, initialIndex: index),
                     ),
                   ),
                   child: Card(
@@ -2203,7 +2203,7 @@ class _BuscaGlobalResultadosScreenState
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CartaDetalheScreen(carta: carta),
+                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: cartasOrdenadas, initialIndex: index),
                     ),
                   ),
                   child: Card(
@@ -2226,10 +2226,42 @@ class _BuscaGlobalResultadosScreenState
   }
 }
 
-class CartaDetalheScreen extends StatelessWidget {
+class CartaDetalheScreen extends StatefulWidget {
   final Carta carta;
+  final List<Carta> cartas;
+  final int initialIndex;
 
-  const CartaDetalheScreen({super.key, required this.carta});
+  const CartaDetalheScreen({
+    super.key,
+    required this.carta,
+    this.cartas = const <Carta>[],
+    this.initialIndex = 0,
+  });
+
+  @override
+  State<CartaDetalheScreen> createState() => _CartaDetalheScreenState();
+}
+
+class _CartaDetalheScreenState extends State<CartaDetalheScreen> {
+  late final PageController _pageController;
+  late final List<Carta> _cartas;
+  late int _indiceAtual;
+
+  Carta get carta => _cartas[_indiceAtual];
+
+  @override
+  void initState() {
+    super.initState();
+    _cartas = widget.cartas.isEmpty ? <Carta>[widget.carta] : widget.cartas;
+    _indiceAtual = widget.initialIndex.clamp(0, _cartas.length - 1);
+    _pageController = PageController(initialPage: _indiceAtual);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   Future<void> copiarParaDownload(BuildContext context) async {
     try {
@@ -2240,7 +2272,6 @@ class CartaDetalheScreen extends StatelessWidget {
       final nomeArquivo = carta.arquivo.uri.pathSegments.last;
       final destino = File('${pastaDownload.path}/$nomeArquivo');
       await carta.arquivo.copy(destino.path);
-
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Carta copiada para Downloads!')),
@@ -2258,17 +2289,35 @@ class CartaDetalheScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(carta.nome)),
+      appBar: AppBar(
+        title: Text(carta.nome, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (_cartas.length > 1)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text('${_indiceAtual + 1}/${_cartas.length}'),
+              ),
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Expanded(
-            child: InteractiveViewer(
-              child: Center(
-                child: Image.file(
-                  carta.arquivo,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.broken_image, size: 64),
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: _cartas.length,
+              onPageChanged: (index) => setState(() => _indiceAtual = index),
+              itemBuilder: (context, index) => InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 5,
+                child: Center(
+                  child: Image.file(
+                    _cartas[index].arquivo,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.broken_image, size: 64),
+                  ),
                 ),
               ),
             ),
