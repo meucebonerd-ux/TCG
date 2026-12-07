@@ -1084,6 +1084,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         valores.addAll(_valoresDeRaridade(dados[campo]));
       }
     }
+
+    // Exportações do TCG Collector (principalmente as japonesas) guardam
+    // a raridade em characteristics/infoFooter como texto:
+    // ["Rarity Art Rare (AR)", "Rarity", "Art Rare (AR)"].
+    for (final campo in const ['characteristics', 'infoFooter']) {
+      if (dados.containsKey(campo)) {
+        valores.addAll(_valoresDeRaridade(dados[campo]));
+      }
+    }
     if (valores.isEmpty) return false;
 
     const siglas = <String>{
@@ -1102,6 +1111,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'hyper rare',
       'secret rare',
       'triple rare',
+      'ace spec rare',
       'amazing rare',
       'radiant rare',
       'shiny rare',
