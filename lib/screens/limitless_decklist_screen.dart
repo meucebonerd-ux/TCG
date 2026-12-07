@@ -94,14 +94,28 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
     }
   }
 
-  void _showImage(String url) {
+  void _showImage(int initialIndex) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
-        child: InteractiveViewer(
-          child: Image.network(url, fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => const SizedBox(
-              height: 180, child: Center(child: Icon(Icons.broken_image_outlined))),
+        insetPadding: const EdgeInsets.all(12),
+        child: SizedBox(
+          height: MediaQuery.of(dialogContext).size.height * 0.78,
+          child: PageView.builder(
+            controller: PageController(initialPage: initialIndex),
+            itemCount: _cards.length,
+            itemBuilder: (context, index) {
+              final url = _cards[index].imageUrl;
+              return InteractiveViewer(
+                minScale: 0.8, maxScale: 5,
+                child: Center(
+                  child: url.isEmpty
+                      ? const Icon(Icons.image_not_supported_outlined, size: 64)
+                      : Image.network(url, fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, size: 64)),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -162,7 +176,7 @@ class _LimitlessDecklistScreenState extends State<LimitlessDecklistScreen> {
                           child: InkWell(
                             onTap: deckCard.imageUrl.isEmpty
                                 ? null
-                                : () => _showImage(deckCard.imageUrl),
+                                : () => _showImage(index),
                             child: Stack(
                               fit: StackFit.expand,
                               children: [

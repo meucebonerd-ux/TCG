@@ -12,14 +12,27 @@ if (localPropertiesFile.exists()) {
     }
 }
 
-def flutterVersionCode = localProperties.getProperty('flutter.versionCode')
-if (flutterVersionCode == null) {
-    flutterVersionCode = '1'
+def flutterVersionCode = localProperties.getProperty('flutter.versionCode') ?: '104'
+def flutterVersionName = localProperties.getProperty('flutter.versionName') ?: '1.0.4'
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+if (!keystorePropertiesFile.exists()) {
+    throw new GradleException("Assinatura obrigatória ausente: android/key.properties. Não é permitido gerar APK sem a chave permanente.")
+}
+keystorePropertiesFile.withReader('UTF-8') { reader ->
+    keystoreProperties.load(reader)
 }
 
-def flutterVersionName = localProperties.getProperty('flutter.versionName')
-if (flutterVersionName == null) {
-    flutterVersionName = '1.0'
+def requiredSigningProperties = ['keyAlias', 'keyPassword', 'storeFile', 'storePassword']
+requiredSigningProperties.each { propertyName ->
+    if (!keystoreProperties.getProperty(propertyName)) {
+        throw new GradleException("Propriedade obrigatória de assinatura ausente: ${propertyName}")
+    }
+}
+def permanentKeystore = file(keystoreProperties.getProperty('storeFile'))
+if (!permanentKeystore.exists()) {
+    throw new GradleException("Keystore permanente não encontrado: ${permanentKeystore}")
 }
 
 android {
@@ -41,21 +54,26 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId "com.example.pokemon_tcg_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
     }
 
+    signingConfigs {
+        release {
+            keyAlias keystoreProperties['keyAlias']
+            keyPassword keystoreProperties['keyPassword']
+            storeFile permanentKeystore
+            storePassword keystoreProperties['storePassword']
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig signingConfigs.debug
+            // Sempre usa a chave permanente. Sem ela, a configuração falha.
+            signingConfig signingConfigs.release
         }
     }
 }

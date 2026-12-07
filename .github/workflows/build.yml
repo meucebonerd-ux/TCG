@@ -2,9 +2,9 @@ name: Build APK
 
 on:
   push:
-    branches: ["main", "fix/legacy-order-global-search", "feature/limitless-integration", "feature/collection-auto-import", "fix/release-1.0.3-fast-startup"]
+    branches: ["main", "fix/legacy-order-global-search", "feature/limitless-integration", "feature/collection-auto-import", "fix/release-1.0.3-fast-startup", "integration/jp-release-1.0.3-fast-loading-logos"]
   pull_request:
-    branches: ["main", "feature/limitless-integration"]
+    branches: ["main", "feature/limitless-integration", "fix/release-1.0.3-fast-startup"]
   workflow_dispatch:
 
 permissions:
@@ -75,6 +75,31 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # REGRA OBRIGATÓRIA: todo APK de release deste repositório usa a chave permanente.
+      # Se os Secrets não estiverem disponíveis, o workflow falha; nunca gera APK debug.
+      - name: Configurar assinatura permanente obrigatória
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Secret obrigatório ausente: $name. APKs sem a chave permanente são proibidos."
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
       - name: Run Flutter tests
         run: flutter test
 
@@ -112,6 +137,14 @@ jobs:
             fi
           done
           exit 1
+
+      - name: Verificar assinatura do APK
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          jarsigner -verify -verbose -certs "$APK" >/dev/null
+          echo "APK assinado; nenhuma compilação sem assinatura permanente será publicada."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

@@ -14,6 +14,11 @@ import 'screens/limitless_tournaments_screen.dart';
 const String raizColecoes = '/sdcard/meuapp/tcg físico';
 const Set<String> extensoesImagem = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
 
+bool _colecaoDedicadaEnergia(String nome) {
+  final normalizado = nome.toLowerCase().replaceAll(RegExp(r'[^a-z0-9áéíóúãõâêîôûç]+'), ' ').trim();
+  return RegExp(r'(^| )(energy|energies|energia|energias)( |$)').hasMatch(normalizado);
+}
+
 Map<String, Map<String, dynamic>> _decodificarIndiceCartas(List<String> fontes) {
   final resultado = <String, Map<String, dynamic>>{};
   for (final conteudo in fontes) {
@@ -67,6 +72,8 @@ class PokemonTcgApp extends StatelessWidget {
   }
 }
 
+dynamic _decodificarJsonString(String raw) => jsonDecode(raw);
+
 class Carta {
   final String nome;
   final File arquivo;
@@ -98,6 +105,10 @@ class ColecoesScreen extends StatefulWidget {
 
 class _ColecoesScreenState extends State<ColecoesScreen> {
   List<Colecao> colecoes = [];
+  bool _japanMode = false;
+  bool get _bibliotecaJapan => _japanMode;
+  String? _modoCartasBuscaGlobalCache;
+  final Map<String, DateTime?> _datasJapanPorId = {};
   Colecao? colecaoSelecionada;
   bool carregando = true;
   bool carregandoColecao = false;
@@ -188,6 +199,235 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   Map<String, Map<String, dynamic>>? _indiceCartasCache;
   final Map<String, List<Carta>> _cartasPorColecao = {};
   List<Carta>? _cartasBuscaGlobalCache;
+
+  DateTime? _parseDataLancamento(String raw) {
+    final direto = DateTime.tryParse(raw.trim());
+    if (direto != null) return direto;
+    final match = RegExp(r'^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(\d{4})$', caseSensitive: false).firstMatch(raw.trim());
+    if (match == null) return null;
+    const meses = {'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6, 'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12};
+    final mes = meses[match.group(1)!.substring(0, 3).toLowerCase()];
+    final dia = int.tryParse(match.group(2)!);
+    final ano = int.tryParse(match.group(3)!);
+    if (mes == null || dia == null || ano == null) return null;
+    return DateTime(ano, mes, dia);
+  }
+
+  Future<void> _trocarBiblioteca(String biblioteca) async {
+    final japan = biblioteca == 'Japan';
+    if (_japanMode == japan) return;
+    setState(() {
+      _japanMode = japan;
+      colecaoSelecionada = null;
+      filtroTipo = 'Todos';
+      filtroRaridade = 'Todas';
+      filtroCategoria = 'Todas';
+      colecoes = [];
+      carregando = true;
+      erroMsg = '';
+      _indiceCartasCache = null;
+      _cartasPorColecao.clear();
+      _cartasBuscaGlobalCache = null;
+      _modoCartasBuscaGlobalCache = null;
+      _preparacaoBuscaGlobal = null;
+    });
+    await carregarColecoes();
+  }
+
+  Future<void> _carregarColecoesJapan() async {
+    final raiz = Directory('/storage/emulated/0/meuapp/tcg jp');
+    if (!await raiz.exists()) throw Exception('Pasta japonesa não encontrada: ${raiz.path}');
+    final pastaLogos = Directory('/storage/emulated/0/meuapp/logos jp');
+    final nomeLogoPorId = <String, String>{};
+    final arquivoLogoPorNome = <String, File>{};
+
+    // Catálogo e logos são lidos uma única vez, sem percorrer imagens das cartas.
+    if (await pastaLogos.exists()) {
+      final catalogo = File('${pastaLogos.path}/catalogo.json');
+      if (await catalogo.exists()) {
+        try {
+          final raw = jsonDecode(await catalogo.readAsString());
+          final registros = raw is List ? raw :
+              (raw is Map && raw['collections'] is List ? raw['collections'] : const <dynamic>[]);
+          for (final item in registros) {
+            if (item is! Map) continue;
+            final id = (item['id'] ?? item['collectionId'] ?? '').toString().trim();
+            final arquivo = (item['arquivo'] ?? item['file'] ?? item['filename'] ?? item['logo'] ?? '').toString().trim();
+            if (id.isNotEmpty && arquivo.isNotEmpty && arquivo != 'null') {
+              nomeLogoPorId[id] = arquivo.replaceAll('\\', '/').split('/').last;
+            }
+          }
+        } catch (e) { debugPrint('Catálogo de logos JP inválido: $e'); }
+      }
+      await for (final entity in pastaLogos.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final nome = entity.uri.pathSegments.last;
+        final ext = nome.contains('.') ? nome.substring(nome.lastIndexOf('.')).toLowerCase() : '';
+        if (!extensoesImagem.contains(ext)) continue;
+        arquivoLogoPorNome[nome.toLowerCase()] = entity;
+        final match = RegExp(r'^(\d+)(?:[_-]|\.)').firstMatch(nome);
+        if (match != null) nomeLogoPorId.putIfAbsent(match.group(1)!, () => nome);
+      }
+    }
+
+    final pastas = <Directory>[];
+    await for (final entity in raiz.list(followLinks: false)) {
+      if (entity is Directory) pastas.add(entity);
+    }
+
+    // Lê os pequenos colecao.json em lotes paralelos. Não abre cartas.json
+    // nem faz varredura recursiva de imagens ao montar a grade inicial.
+    final resultado = <Colecao>[];
+    _datasJapanPorId.clear();
+    for (var inicio = 0; inicio < pastas.length; inicio += 16) {
+      final lote = pastas.skip(inicio).take(16).toList();
+      final encontrados = await Future.wait(lote.map((entity) async {
+        final metadataFile = File('${entity.path}/colecao.json');
+        final cardsFile = File('${entity.path}/cartas.json');
+        if (!await metadataFile.exists() || !await cardsFile.exists()) return null;
+        try {
+          final raw = jsonDecode(await metadataFile.readAsString());
+          if (raw is! Map) return null;
+          final metadata = Map<String, dynamic>.from(raw);
+          final language = (metadata['language'] ?? '').toString().trim().toLowerCase();
+          if (language != 'japanese' && language != 'jp') return null;
+          final id = (metadata['id'] ?? '').toString().trim();
+          final name = (metadata['name'] ?? '').toString().trim();
+          if (id.isEmpty || name.isEmpty) return null;
+          final releaseDate = _parseDataLancamento((metadata['releaseDate'] ?? '').toString());
+          final total = int.tryParse((metadata['expectedCards'] ?? '').toString()) ??
+              int.tryParse((metadata['total'] ?? '').toString()) ?? 0;
+          File? logo;
+          final nomeLogo = nomeLogoPorId[id];
+          if (nomeLogo != null) logo = arquivoLogoPorNome[nomeLogo.toLowerCase()];
+          if (logo == null) {
+            for (final filename in const ['logo.png', 'logo.webp', 'logo.jpg', 'symbol.png']) {
+              final candidate = File('${entity.path}/$filename');
+              if (await candidate.exists()) { logo = candidate; break; }
+            }
+          }
+          _datasJapanPorId[id] = releaseDate;
+          return Colecao(
+            nome: id + '_' + name.replaceAll(RegExp(r'\s+'), '_'),
+            pasta: entity, cartas: const <Carta>[], logo: logo,
+            ano: releaseDate?.year.toString(), totalCartas: total,
+          );
+        } catch (e) {
+          debugPrint('Metadados JP ignorados em ${entity.path}: $e');
+          return null;
+        }
+      }));
+      resultado.addAll(encontrados.whereType<Colecao>());
+    }
+
+    resultado.sort((a, b) {
+      final energiaA = _colecaoDedicadaEnergia(a.nome);
+      final energiaB = _colecaoDedicadaEnergia(b.nome);
+      if (energiaA != energiaB) return energiaA ? 1 : -1;
+      final da = _datasJapanPorId[a.nome.split('_').first];
+      final db = _datasJapanPorId[b.nome.split('_').first];
+      if (da != null && db != null) return db.compareTo(da);
+      if (da != null) return -1;
+      if (db != null) return 1;
+      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+    });
+    _cartasPorColecao.clear();
+    _cartasBuscaGlobalCache = null;
+    _modoCartasBuscaGlobalCache = 'jp';
+    _preparacaoBuscaGlobal = null;
+    if (!mounted) return;
+    setState(() { colecoes = resultado; colecaoSelecionada = null; carregando = false; });
+  }
+
+  Future<List<Carta>> _carregarCartasJapan(Colecao colecao) async {
+    final id = colecao.nome.split('_').first;
+    final metadataFile = File('${colecao.pasta.path}/colecao.json');
+    final cardsFile = File('${colecao.pasta.path}/cartas.json');
+    if (!await metadataFile.exists() || !await cardsFile.exists()) {
+      throw FormatException('Coleção japonesa incompleta: ${colecao.nome}');
+    }
+    final metadataRaw = jsonDecode(await metadataFile.readAsString());
+    final payloadRaw = await compute(_decodificarJsonString, await cardsFile.readAsString());
+    if (metadataRaw is! Map || payloadRaw is! Map || payloadRaw['cards'] is! List) {
+      throw FormatException('Formato inválido nos arquivos da coleção japonesa ${colecao.nome}');
+    }
+    final metadata = Map<String, dynamic>.from(metadataRaw);
+    final language = (metadata['language'] ?? '').toString().trim().toLowerCase();
+    if ((language != 'japanese' && language != 'jp') || metadata['id']?.toString() != id) {
+      throw FormatException('Identificação/idioma não corresponde à biblioteca Japan: ${colecao.nome}');
+    }
+    final collectionInfo = payloadRaw['collection'];
+    if (collectionInfo is Map && collectionInfo['id'] != null && collectionInfo['id'].toString() != id) {
+      throw FormatException('O ID de cartas.json não corresponde ao ID de colecao.json em ${colecao.nome}');
+    }
+    final collectionName = (metadata['name'] ?? colecao.nome).toString();
+
+    // Indexa as imagens locais uma única vez. Coleções JP antigas não possuem
+    // image.file no JSON: nelas, o arquivo é identificado pelo ID da carta.
+    final arquivosImagem = <String, File>{};
+    await for (final entity in colecao.pasta.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final nome = entity.uri.pathSegments.last.toLowerCase();
+      if (extensoesImagem.any((ext) => nome.endsWith(ext))) {
+        arquivosImagem.putIfAbsent(nome, () => entity);
+      }
+    }
+
+    final cartas = <Carta>[];
+    for (final item in payloadRaw['cards'] as List) {
+      if (item is! Map) continue;
+      final dados = Map<String, dynamic>.from(item);
+      final image = dados['image'];
+      final imageRaw = image is Map ? (image['file'] ?? '').toString().trim() : '';
+      final imagePath = imageRaw.replaceAll('\\', '/');
+      final cardId = (dados['id'] ?? '').toString().trim();
+      var imageName = imagePath.isNotEmpty ? imagePath.split('/').last : cardId;
+      File? imagem;
+
+      if (imagePath.isNotEmpty) {
+        final candidates = <File>[
+          File(imagePath.startsWith('/') ? imagePath : '${colecao.pasta.path}/$imagePath'),
+          File('${colecao.pasta.path}/$imageName'),
+          File('${colecao.pasta.path}/images/$imageName'),
+          File('${colecao.pasta.path}/imagens/$imageName'),
+        ];
+        for (final candidate in candidates) {
+          if (await candidate.exists()) {
+            imagem = candidate;
+            break;
+          }
+        }
+      }
+      imagem ??= arquivosImagem[imageName.toLowerCase()];
+
+      // Formato legado: <ID>.jpg/.jpeg/.png/.webp, sem image.file no JSON.
+      if (imagem == null && cardId.isNotEmpty) {
+        for (final ext in extensoesImagem) {
+          final encontrada = arquivosImagem['$cardId$ext'.toLowerCase()];
+          if (encontrada != null) {
+            imagem = encontrada;
+            imageName = encontrada.uri.pathSegments.last;
+            break;
+          }
+        }
+      }
+      if (imagem != null) imageName = imagem.uri.pathSegments.last;
+
+      dados['collectionId'] = id;
+      dados['collectionName'] = collectionName;
+      if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') dados.remove('supertype');
+      dados['numberSort'] ??= int.tryParse((dados['number'] ?? '').toString().split('/').first);
+      dados['file'] = imageName;
+      dados['language'] = 'Japanese';
+      cartas.add(Carta(
+        nome: (dados['name'] ?? '').toString(),
+        arquivo: imagem ?? File('/__tcg_missing_jp_image__/${imageName.isEmpty ? (cardId.isEmpty ? 'unknown' : cardId) : imageName}'),
+        dados: dados, collectionName: collectionName, collectionId: id,
+      ));
+    }
+    _ordenarCartas(cartas);
+    return cartas;
+  }
 
   Future<int> _contarImagensDaColecao(Directory pasta) async {
     var total = 0;
@@ -368,6 +608,19 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   Future<void> carregarColecoes() async {
     setState(() { carregando = true; erroMsg = ''; });
+    if (_bibliotecaJapan) {
+      try {
+        final permitido = await garantirPermissao();
+        if (!permitido) {
+          if (mounted) setState(() { erroMsg = 'Permissão de acesso aos arquivos não concedida.'; carregando = false; });
+          return;
+        }
+        await _carregarColecoesJapan();
+      } catch (e) {
+        if (mounted) setState(() { erroMsg = 'Erro ao carregar coleções JP: $e'; carregando = false; });
+      }
+      return;
+    }
     try {
       final permitido = await garantirPermissao();
       if (!permitido) {
@@ -455,6 +708,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final agora = DateTime.now();
       final hoje = DateTime(agora.year, agora.month, agora.day);
       pastas.sort((a, b) {
+        final energiaA = _colecaoDedicadaEnergia(_nomePasta(a));
+        final energiaB = _colecaoDedicadaEnergia(_nomePasta(b));
+        if (energiaA != energiaB) return energiaA ? 1 : -1;
         final idA = idDaPasta(a), idB = idDaPasta(b);
         final dataA = datasCatalogo[idA], dataB = datasCatalogo[idB];
         final futuraA = dataA != null && dataA.isAfter(hoje);
@@ -588,8 +844,13 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   Future<List<Carta>> _carregarCartasDaColecao(Colecao colecao) async {
     final id = colecao.nome.split('_').first;
-    if (_cartasPorColecao.containsKey(id)) return _cartasPorColecao[id]!;
-
+    final cacheKey = (_bibliotecaJapan ? 'jp:' : 'int:') + id;
+    if (_cartasPorColecao.containsKey(cacheKey)) return _cartasPorColecao[cacheKey]!;
+    if (_bibliotecaJapan) {
+      final cartasJapan = await _carregarCartasJapan(colecao);
+      _cartasPorColecao[cacheKey] = cartasJapan;
+      return cartasJapan;
+    }
     final indice = await _carregarIndiceCartas();
     final imagensPorNome = <String, File>{};
     final imagensPorSlug = <String, File>{};
@@ -652,7 +913,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
 
     _ordenarCartas(cartas);
-    _cartasPorColecao[id] = cartas;
+    _cartasPorColecao[cacheKey] = cartas;
     return cartas;
   }
 
@@ -1068,6 +1329,20 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   Future<void>? _preparacaoBuscaGlobal;
 
   Future<void> _montarCacheBuscaGlobal() async {
+    final modoAtual = _bibliotecaJapan ? 'jp' : 'int';
+    if (_bibliotecaJapan) {
+      final cartasJapan = <Carta>[];
+      for (final colecao in colecoes) {
+        await Future<void>.delayed(Duration.zero);
+        if (!mounted || !_bibliotecaJapan) return;
+        cartasJapan.addAll(await _carregarCartasDaColecao(colecao));
+      }
+      if (_bibliotecaJapan) {
+        _cartasBuscaGlobalCache = cartasJapan;
+        _modoCartasBuscaGlobalCache = modoAtual;
+      }
+      return;
+    }
     final indiceCompleto = await _carregarIndiceCartas();
     if (_cartasBuscaGlobalCache == null) {
     final colecoesPorId = <String, Colecao>{
@@ -1153,11 +1428,20 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       };
       cartasPreparadas.add(Carta(nome: nome.isEmpty ? slug : nome, arquivo: entry.value, dados: dados, collectionName: nomeColecao, collectionId: id));
     }
-    _cartasBuscaGlobalCache = cartasPreparadas;
+    if ((_bibliotecaJapan ? 'jp' : 'int') == modoAtual) {
+      _cartasBuscaGlobalCache = cartasPreparadas;
+      _modoCartasBuscaGlobalCache = modoAtual;
+    }
     }
   }
 
   Future<void> _prepararCacheBuscaGlobal() {
+    final modoAtual = _bibliotecaJapan ? 'jp' : 'int';
+    if (_modoCartasBuscaGlobalCache != modoAtual) {
+      _cartasBuscaGlobalCache = null;
+      _preparacaoBuscaGlobal = null;
+      _modoCartasBuscaGlobalCache = modoAtual;
+    }
     if (_cartasBuscaGlobalCache != null) return Future<void>.value();
     return _preparacaoBuscaGlobal ??= _montarCacheBuscaGlobal();
   }
@@ -1457,7 +1741,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (_) => CartaDetalheScreen(carta: carta),
+                                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: resultados.take(80).toList(), initialIndex: index),
                                     ),
                                   );
                                 },
@@ -1558,7 +1842,26 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         ),
       ),
       appBar: AppBar(
-        title: Text(selecionada == null ? 'Cartas' : selecionada.nome),
+        title: Text(selecionada == null ? (_bibliotecaJapan ? 'Japan' : 'Internacional') : selecionada.nome),
+        bottom: selecionada == null
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment<String>(value: 'Internacional', label: Text('Internacional')),
+                      ButtonSegment<String>(value: 'Japan', label: Text('Japan')),
+                    ],
+                    selected: {_bibliotecaJapan ? 'Japan' : 'Internacional'},
+                    onSelectionChanged: (values) {
+                      if (values.isNotEmpty) _trocarBiblioteca(values.first);
+                    },
+                  ),
+                ),
+              )
+            : null,
         actions: [
           IconButton(tooltip: 'Pesquisa global', onPressed: _abrirBuscaGlobal, icon: const Icon(Icons.manage_search)),
           if (selecionada != null)
@@ -1699,7 +2002,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                               onTap: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => CartaDetalheScreen(carta: carta),
+                                  builder: (_) => CartaDetalheScreen(carta: carta, cartas: cartasExibidas, initialIndex: index),
                                 ),
                               ),
                               child: Card(
@@ -1747,7 +2050,7 @@ class CartasScreen extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CartaDetalheScreen(carta: carta),
+                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: colecao.cartas, initialIndex: index),
                     ),
                   ),
                   child: Card(
@@ -1911,7 +2214,7 @@ class _BuscaGlobalResultadosScreenState
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CartaDetalheScreen(carta: carta),
+                      builder: (_) => CartaDetalheScreen(carta: carta, cartas: cartasOrdenadas, initialIndex: index),
                     ),
                   ),
                   child: Card(
@@ -1934,10 +2237,42 @@ class _BuscaGlobalResultadosScreenState
   }
 }
 
-class CartaDetalheScreen extends StatelessWidget {
+class CartaDetalheScreen extends StatefulWidget {
   final Carta carta;
+  final List<Carta> cartas;
+  final int initialIndex;
 
-  const CartaDetalheScreen({super.key, required this.carta});
+  const CartaDetalheScreen({
+    super.key,
+    required this.carta,
+    this.cartas = const <Carta>[],
+    this.initialIndex = 0,
+  });
+
+  @override
+  State<CartaDetalheScreen> createState() => _CartaDetalheScreenState();
+}
+
+class _CartaDetalheScreenState extends State<CartaDetalheScreen> {
+  late final PageController _pageController;
+  late final List<Carta> _cartas;
+  late int _indiceAtual;
+
+  Carta get carta => _cartas[_indiceAtual];
+
+  @override
+  void initState() {
+    super.initState();
+    _cartas = widget.cartas.isEmpty ? <Carta>[widget.carta] : widget.cartas;
+    _indiceAtual = widget.initialIndex.clamp(0, _cartas.length - 1).toInt();
+    _pageController = PageController(initialPage: _indiceAtual);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   Future<void> copiarParaDownload(BuildContext context) async {
     try {
@@ -1948,7 +2283,6 @@ class CartaDetalheScreen extends StatelessWidget {
       final nomeArquivo = carta.arquivo.uri.pathSegments.last;
       final destino = File('${pastaDownload.path}/$nomeArquivo');
       await carta.arquivo.copy(destino.path);
-
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Carta copiada para Downloads!')),
@@ -1966,17 +2300,35 @@ class CartaDetalheScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(carta.nome)),
+      appBar: AppBar(
+        title: Text(carta.nome, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (_cartas.length > 1)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text('${_indiceAtual + 1}/${_cartas.length}'),
+              ),
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Expanded(
-            child: InteractiveViewer(
-              child: Center(
-                child: Image.file(
-                  carta.arquivo,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.broken_image, size: 64),
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: _cartas.length,
+              onPageChanged: (index) => setState(() => _indiceAtual = index),
+              itemBuilder: (context, index) => InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 5,
+                child: Center(
+                  child: Image.file(
+                    _cartas[index].arquivo,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.broken_image, size: 64),
+                  ),
                 ),
               ),
             ),
