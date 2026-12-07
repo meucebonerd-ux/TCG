@@ -1093,6 +1093,20 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         valores.addAll(_valoresDeRaridade(dados[campo]));
       }
     }
+
+    // Nas páginas internacionais, a exportação antiga registra a raridade
+    // apenas no texto corrido: "... Card number 1/168 Rarity Ultra Rare
+    // Illustrators ...". Extrai somente o trecho após "Rarity" para evitar
+    // falsos positivos causados por palavras do texto de ataques/descrições.
+    final textoPagina = dados['textoPagina']?.toString() ?? '';
+    if (textoPagina.isNotEmpty) {
+      final match = RegExp(
+        r'\\bRarity\\s+(.+?)(?=\\s+Illustrators?\\b|\\s+Pok[eé]dex\\b|\\s+Card format\\b|$)',
+        caseSensitive: false,
+      ).firstMatch(textoPagina);
+      if (match != null) valores.add(match.group(1)!);
+    }
+
     if (valores.isEmpty) return false;
 
     const siglas = <String>{
@@ -1117,6 +1131,17 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'shiny rare',
       'shiny ultra rare',
       'shiny secret rare',
+      'rainbow rare',
+      'rare rainbow',
+      'rare secret',
+      'rare shiny',
+      'rare ultra',
+      'rare holo gx',
+      'rare holo ex',
+      'rare holo v',
+      'rare holo vmax',
+      'rare holo vstar',
+      'rare prime',
       'full art',
     ];
 
