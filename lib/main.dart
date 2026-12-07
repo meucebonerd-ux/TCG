@@ -862,7 +862,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (slug.isNotEmpty) porSlug.putIfAbsent(_normalizarChave(slug), () => fonte);
         final nome = (fonte['nome'] ?? pagina['nome'] ?? '').toString();
         final texto = (pagina['textoPagina'] ?? fonte['textoPagina'] ?? '').toString();
-        final numero = RegExp(r'Card number\\s+(\\d{1,4}/\\d{1,4})', caseSensitive: false).firstMatch(texto)?.group(1) ?? '';
+        final numero = RegExp(r'Card number\s+(\d{1,4}/\d{1,4})', caseSensitive: false).firstMatch(texto)?.group(1) ?? '';
         if (nome.trim().isNotEmpty && numero.isNotEmpty) porNomeNumero.putIfAbsent(chave(nome, numero), () => <Map<String, dynamic>>[]).add(fonte);
       }
       var correspondencias = 0;
