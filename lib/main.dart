@@ -353,28 +353,58 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       throw FormatException('O ID de cartas.json não corresponde ao ID de colecao.json em ${colecao.nome}');
     }
     final collectionName = (metadata['name'] ?? colecao.nome).toString();
+
+    // Indexa as imagens locais uma única vez. Coleções JP antigas não possuem
+    // image.file no JSON: nelas, o arquivo é identificado pelo ID da carta.
+    final arquivosImagem = <String, File>{};
+    await for (final entity in colecao.pasta.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final nome = entity.uri.pathSegments.last.toLowerCase();
+      if (extensoesImagem.any((ext) => nome.endsWith(ext))) {
+        arquivosImagem.putIfAbsent(nome, () => entity);
+      }
+    }
+
     final cartas = <Carta>[];
-    final pendentes = <String>{};
     for (final item in payloadRaw['cards'] as List) {
       if (item is! Map) continue;
       final dados = Map<String, dynamic>.from(item);
       final image = dados['image'];
       final imageRaw = image is Map ? (image['file'] ?? '').toString().trim() : '';
       final imagePath = imageRaw.replaceAll('\\', '/');
-      final imageName = imagePath.split('/').last;
+      final cardId = (dados['id'] ?? '').toString().trim();
+      var imageName = imagePath.isNotEmpty ? imagePath.split('/').last : cardId;
       File? imagem;
+
       if (imagePath.isNotEmpty) {
         final candidates = <File>[
-          File(imagePath.startsWith('/') ? imagePath : '${colecao.pasta.path}/$imagePath'),
-          File('${colecao.pasta.path}/$imageName'),
-          File('${colecao.pasta.path}/images/$imageName'),
-          File('${colecao.pasta.path}/imagens/$imageName'),
+          File(imagePath.startsWith('/') ? imagePath : '\${colecao.pasta.path}/$imagePath'),
+          File('\${colecao.pasta.path}/$imageName'),
+          File('\${colecao.pasta.path}/images/$imageName'),
+          File('\${colecao.pasta.path}/imagens/$imageName'),
         ];
         for (final candidate in candidates) {
-          if (await candidate.exists()) { imagem = candidate; break; }
+          if (await candidate.exists()) {
+            imagem = candidate;
+            break;
+          }
         }
-        if (imagem == null && imageName.isNotEmpty) pendentes.add(imageName.toLowerCase());
       }
+      imagem ??= arquivosImagem[imageName.toLowerCase()];
+
+      // Formato legado: <ID>.jpg/.jpeg/.png/.webp, sem image.file no JSON.
+      if (imagem == null && cardId.isNotEmpty) {
+        for (final ext in extensoesImagem) {
+          final encontrada = arquivosImagem['$cardId$ext'.toLowerCase()];
+          if (encontrada != null) {
+            imagem = encontrada;
+            imageName = encontrada.uri.pathSegments.last;
+            break;
+          }
+        }
+      }
+      if (imagem != null) imageName = imagem.uri.pathSegments.last;
+
       dados['collectionId'] = id;
       dados['collectionName'] = collectionName;
       if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') dados.remove('supertype');
@@ -383,28 +413,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       dados['language'] = 'Japanese';
       cartas.add(Carta(
         nome: (dados['name'] ?? '').toString(),
-        arquivo: imagem ?? File('/__tcg_missing_jp_image__/' + (imageName.isEmpty ? (dados['id'] ?? 'unknown').toString() : imageName)),
+        arquivo: imagem ?? File('/__tcg_missing_jp_image__/\${imageName.isEmpty ? (cardId.isEmpty ? 'unknown' : cardId) : imageName}'),
         dados: dados, collectionName: collectionName, collectionId: id,
       ));
-    }
-    if (pendentes.isNotEmpty) {
-      final encontrados = <String, File>{};
-      await for (final entity in colecao.pasta.list(recursive: true, followLinks: false)) {
-        if (entity is! File) continue;
-        final nome = entity.uri.pathSegments.last.toLowerCase();
-        if (pendentes.contains(nome)) encontrados[nome] = entity;
-        if (encontrados.length == pendentes.length) break;
-      }
-      if (encontrados.isNotEmpty) {
-        for (var i = 0; i < cartas.length; i++) {
-          final carta = cartas[i];
-          final arquivo = encontrados[_texto(carta.dados, 'file').toLowerCase()];
-          if (arquivo != null && carta.arquivo.path.startsWith('/__tcg_missing_jp_image__/')) {
-            cartas[i] = Carta(nome: carta.nome, arquivo: arquivo, dados: carta.dados,
-              collectionName: carta.collectionName, collectionId: carta.collectionId);
-          }
-        }
-      }
     }
     _ordenarCartas(cartas);
     return cartas;
