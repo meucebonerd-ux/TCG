@@ -373,6 +373,34 @@ class UserDeckDetailScreen extends StatelessWidget {
   final UserSavedDeck deck;
   const UserDeckDetailScreen({super.key, required this.deck});
 
+  void _showGallery(BuildContext context, List<Map<String, dynamic>> cards, int initialIndex) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(12),
+        child: SizedBox(
+          height: MediaQuery.of(dialogContext).size.height * 0.78,
+          child: PageView.builder(
+            controller: PageController(initialPage: initialIndex),
+            itemCount: cards.length,
+            itemBuilder: (context, index) {
+              final url = cards[index]['imageUrl']?.toString() ?? '';
+              return InteractiveViewer(
+                minScale: 0.8, maxScale: 5,
+                child: Center(
+                  child: url.isEmpty
+                      ? const Icon(Icons.image_not_supported_outlined, size: 64)
+                      : Image.network(url, fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, size: 64)),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cards = deck.cards;
@@ -422,7 +450,9 @@ class UserDeckDetailScreen extends StatelessWidget {
                 return Card(
                   margin: EdgeInsets.zero,
                   clipBehavior: Clip.antiAlias,
-                  child: Stack(
+                  child: InkWell(
+                    onTap: () => _showGallery(context, cards, index),
+                    child: Stack(
                     fit: StackFit.expand,
                     children: [
                       image.isEmpty
@@ -459,6 +489,7 @@ class UserDeckDetailScreen extends StatelessWidget {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 );
               },
