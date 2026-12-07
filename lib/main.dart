@@ -1043,6 +1043,38 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     return nome;
   }
 
+  bool _ehRaridadeARouSuperior(Carta carta) {
+    final original = _raridadeDaCarta(carta).trim();
+    if (original.isEmpty) return false;
+
+    final normalizada = _normalizarChave(original);
+    final tokens = normalizada.split(' ').where((v) => v.isNotEmpty).toSet();
+    const siglas = <String>{
+      'ar', 'sar', 'sr', 'ur', 'hr', 'chr', 'csr', 'ir', 'sir',
+    };
+    if (tokens.any(siglas.contains)) return true;
+
+    const nomes = <String>[
+      'art rare',
+      'special art rare',
+      'character rare',
+      'character super rare',
+      'illustration rare',
+      'special illustration rare',
+      'ultra rare',
+      'super rare',
+      'hyper rare',
+      'secret rare',
+      'amazing rare',
+      'radiant rare',
+      'shiny rare',
+      'shiny ultra rare',
+      'shiny secret rare',
+      'full art',
+    ];
+    return nomes.any(normalizada.contains);
+  }
+
   void _ordenarCartas(List<Carta> cartas) {
     int grupo(Carta carta) {
       final categoria = _categoriaDaCarta(carta);
@@ -1053,6 +1085,13 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
 
     cartas.sort((a, b) {
+      // Raridades AR ou superiores ficam depois de todas as cartas comuns,
+      // incluindo os Pokémon ex regulares (Double Rare/RR). A regra é comum
+      // às bibliotecas internacional e japonesa.
+      final raridadeA = _ehRaridadeARouSuperior(a) ? 1 : 0;
+      final raridadeB = _ehRaridadeARouSuperior(b) ? 1 : 0;
+      if (raridadeA != raridadeB) return raridadeA.compareTo(raridadeB);
+
       final ga = grupo(a), gb = grupo(b);
       if (ga != gb) return ga.compareTo(gb);
 
