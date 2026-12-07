@@ -75,8 +75,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Configurar assinatura permanente
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      # REGRA OBRIGATÓRIA: todo APK de release deste repositório usa a chave permanente.
+      # Se os Secrets não estiverem disponíveis, o workflow falha; nunca gera APK debug.
+      - name: Configurar assinatura permanente obrigatória
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -86,11 +87,12 @@ jobs:
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!name:-}" ]; then
-              echo "::error::Secret obrigatório ausente: $name"
+              echo "::error::Secret obrigatório ausente: $name. APKs sem a chave permanente são proibidos."
               exit 1
             fi
           done
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
           cat > android/key.properties <<EOF
           storePassword=$ANDROID_KEYSTORE_PASSWORD
           keyPassword=$ANDROID_KEY_PASSWORD
@@ -135,6 +137,14 @@ jobs:
             fi
           done
           exit 1
+
+      - name: Verificar assinatura do APK
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          jarsigner -verify -verbose -certs "$APK" >/dev/null
+          echo "APK assinado; nenhuma compilação sem assinatura permanente será publicada."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
