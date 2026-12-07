@@ -1230,7 +1230,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final textoPagina = dados['textoPagina']?.toString() ?? '';
     if (textoPagina.isNotEmpty) {
       final match = RegExp(
-        r'\\bRarity\\s+(.+?)(?=\\s+Illustrators?\\b|\\s+Pok[eé]dex\\b|\\s+Card format\\b|$)',
+        r'\bRarity\s*[:#-]?\s*(.+?)(?=\s+Illustrators?\b|\s+Pok[eé]dex\b|\s+Card format\b|$)',
         caseSensitive: false,
       ).firstMatch(textoPagina);
       if (match != null) valores.add(match.group(1)!);
