@@ -842,6 +842,61 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       .replaceAll(RegExp(r'[-_]+'), ' ')
       .trim();
 
+  // Fonte suplementar opcional: nunca substitui o índice internacional.
+  Future<void> _complementarRaridadesInternacionais(Colecao colecao, List<Carta> cartas) async {
+    final arquivo = File(colecao.pasta.path + '/cartas.json');
+    if (!await arquivo.exists()) return;
+    try {
+      final raw = await compute(_decodificarJsonString, await arquivo.readAsString());
+      if (raw is! Map || raw['cards'] is! List) return;
+      final porSlug = <String, Map<String, dynamic>>{};
+      final porNomeNumero = <String, List<Map<String, dynamic>>>{};
+      String chave(String nome, String numero) => _normalizarChave(nome) + '|' + numero.replaceAll(RegExp(r'[^0-9/]'), '');
+      for (final item in raw['cards'] as List) {
+        if (item is! Map) continue;
+        final fonte = Map<String, dynamic>.from(item);
+        final paginaRaw = fonte['dadosPagina'];
+        final pagina = paginaRaw is Map ? paginaRaw : const <dynamic, dynamic>{};
+        final url = (fonte['url'] ?? pagina['url'] ?? '').toString();
+        final slug = url.isEmpty ? '' : (Uri.tryParse(url)?.pathSegments.last ?? '');
+        if (slug.isNotEmpty) porSlug.putIfAbsent(_normalizarChave(slug), () => fonte);
+        final nome = (fonte['nome'] ?? pagina['nome'] ?? '').toString();
+        final texto = (pagina['textoPagina'] ?? fonte['textoPagina'] ?? '').toString();
+        final numero = RegExp(r'Card number\\s+(\\d{1,4}/\\d{1,4})', caseSensitive: false).firstMatch(texto)?.group(1) ?? '';
+        if (nome.trim().isNotEmpty && numero.isNotEmpty) porNomeNumero.putIfAbsent(chave(nome, numero), () => <Map<String, dynamic>>[]).add(fonte);
+      }
+      var correspondencias = 0;
+      for (var i = 0; i < cartas.length; i++) {
+        final carta = cartas[i];
+        final dados = carta.dados;
+        if (dados == null) continue;
+        Map<String, dynamic>? fonte;
+        final slug = _texto(dados, 'slug').trim();
+        if (slug.isNotEmpty) fonte = porSlug[_normalizarChave(slug)];
+        if (fonte == null) {
+          final nome = _texto(dados, 'name').trim();
+          final numero = _texto(dados, 'number').trim();
+          final candidatas = nome.isEmpty || numero.isEmpty ? null : porNomeNumero[chave(nome, numero)];
+          if (candidatas != null && candidatas.length == 1) fonte = candidatas.single;
+        }
+        if (fonte == null) continue;
+        final paginaRaw = fonte['dadosPagina'];
+        final pagina = paginaRaw is Map ? paginaRaw : const <dynamic, dynamic>{};
+        final enriquecidos = Map<String, dynamic>.from(dados);
+        final textoPagina = (pagina['textoPagina'] ?? fonte['textoPagina'] ?? '').toString();
+        if (textoPagina.isNotEmpty) enriquecidos['textoPagina'] = textoPagina;
+        for (final campo in const ['characteristics', 'infoFooter', 'rarity', 'rarities', 'rarityCode', 'rarityName', 'cardRarity']) {
+          if (!enriquecidos.containsKey(campo)) {
+            final valor = pagina[campo] ?? fonte[campo];
+            if (valor != null) enriquecidos[campo] = valor;
+          }
+        }
+        cartas[i] = Carta(nome: carta.nome, arquivo: carta.arquivo, dados: enriquecidos, collectionName: carta.collectionName, collectionId: carta.collectionId);
+        correspondencias++;
+      }
+      debugPrint('Metadados suplementares: ' + correspondencias.toString() + ' correspondências em ' + cartas.length.toString() + ' cartas.');
+    } catch (e) { debugPrint('Metadados suplementares ignorados: ' + e.toString()); }
+  }
   Future<List<Carta>> _carregarCartasDaColecao(Colecao colecao) async {
     final id = colecao.nome.split('_').first;
     final cacheKey = (_bibliotecaJapan ? 'jp:' : 'int:') + id;
@@ -912,6 +967,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       ));
     }
 
+    // Complemento opcional; preserva todas as cartas e o carregamento original.
+    await _complementarRaridadesInternacionais(colecao, cartas);
     _ordenarCartas(cartas);
     _cartasPorColecao[cacheKey] = cartas;
     return cartas;
