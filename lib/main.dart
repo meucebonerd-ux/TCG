@@ -378,10 +378,10 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
       if (imagePath.isNotEmpty) {
         final candidates = <File>[
-          File(imagePath.startsWith('/') ? imagePath : '\${colecao.pasta.path}/$imagePath'),
-          File('\${colecao.pasta.path}/$imageName'),
-          File('\${colecao.pasta.path}/images/$imageName'),
-          File('\${colecao.pasta.path}/imagens/$imageName'),
+          File(imagePath.startsWith('/') ? imagePath : '${colecao.pasta.path}/$imagePath'),
+          File('${colecao.pasta.path}/$imageName'),
+          File('${colecao.pasta.path}/images/$imageName'),
+          File('${colecao.pasta.path}/imagens/$imageName'),
         ];
         for (final candidate in candidates) {
           if (await candidate.exists()) {
@@ -413,7 +413,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       dados['language'] = 'Japanese';
       cartas.add(Carta(
         nome: (dados['name'] ?? '').toString(),
-        arquivo: imagem ?? File('/__tcg_missing_jp_image__/\${imageName.isEmpty ? (cardId.isEmpty ? 'unknown' : cardId) : imageName}'),
+        arquivo: imagem ?? File('/__tcg_missing_jp_image__/${imageName.isEmpty ? (cardId.isEmpty ? 'unknown' : cardId) : imageName}'),
         dados: dados, collectionName: collectionName, collectionId: id,
       ));
     }
