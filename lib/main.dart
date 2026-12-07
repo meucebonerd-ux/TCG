@@ -1043,17 +1043,53 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     return nome;
   }
 
-  bool _ehRaridadeARouSuperior(Carta carta) {
-    final original = _raridadeDaCarta(carta).trim();
-    if (original.isEmpty) return false;
+  Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
+    if (valor == null) return;
+    if (valor is String || valor is num) {
+      yield valor.toString();
+      return;
+    }
+    if (valor is Iterable) {
+      for (final item in valor) {
+        yield* _valoresDeRaridade(item);
+      }
+      return;
+    }
+    if (valor is Map) {
+      for (final chave in const [
+        'name', 'code', 'value', 'label', 'rarity', 'rarityCode',
+        'rarity_code', 'rarityName', 'rarity_name',
+      ]) {
+        if (valor.containsKey(chave)) {
+          yield* _valoresDeRaridade(valor[chave]);
+        }
+      }
+    }
+  }
 
-    final normalizada = _normalizarChave(original);
-    final tokens = normalizada.split(' ').where((v) => v.isNotEmpty).toSet();
+  bool _ehRaridadeARouSuperior(Carta carta) {
+    final dados = carta.dados;
+    if (dados == null) return false;
+
+    // Os catálogos internacional e japonês podem usar nomes de campo
+    // diferentes, e algumas versões armazenam a raridade como objeto/lista.
+    const campos = <String>[
+      'rarity', 'rarities', 'rarityCode', 'rarity_code',
+      'rarityName', 'rarity_name', 'rarityType', 'rarity_type',
+      'cardRarity', 'card_rarity', 'rarityLabel', 'rarity_label',
+    ];
+    final valores = <String>[];
+    for (final campo in campos) {
+      if (dados.containsKey(campo)) {
+        valores.addAll(_valoresDeRaridade(dados[campo]));
+      }
+    }
+    if (valores.isEmpty) return false;
+
     const siglas = <String>{
       'ar', 'sar', 'sr', 'ur', 'hr', 'chr', 'csr', 'ir', 'sir',
+      'rrr',
     };
-    if (tokens.any(siglas.contains)) return true;
-
     const nomes = <String>[
       'art rare',
       'special art rare',
@@ -1065,6 +1101,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'super rare',
       'hyper rare',
       'secret rare',
+      'triple rare',
       'amazing rare',
       'radiant rare',
       'shiny rare',
@@ -1072,7 +1109,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'shiny secret rare',
       'full art',
     ];
-    return nomes.any(normalizada.contains);
+
+    for (final valor in valores) {
+      final normalizada = _normalizarChave(valor);
+      final tokens = normalizada.split(' ').where((v) => v.isNotEmpty).toSet();
+      if (tokens.any(siglas.contains) || nomes.any(normalizada.contains)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void _ordenarCartas(List<Carta> cartas) {
