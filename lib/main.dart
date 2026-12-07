@@ -14,6 +14,11 @@ import 'screens/limitless_tournaments_screen.dart';
 const String raizColecoes = '/sdcard/meuapp/tcg físico';
 const Set<String> extensoesImagem = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
 
+bool _colecaoDedicadaEnergia(String nome) {
+  final normalizado = nome.toLowerCase().replaceAll(RegExp(r'[^a-z0-9áéíóúãõâêîôûç]+'), ' ').trim();
+  return RegExp(r'(^| )(energy|energies|energia|energias)( |$)').hasMatch(normalizado);
+}
+
 Map<String, Map<String, dynamic>> _decodificarIndiceCartas(List<String> fontes) {
   final resultado = <String, Map<String, dynamic>>{};
   for (final conteudo in fontes) {
@@ -316,6 +321,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
 
     resultado.sort((a, b) {
+      final energiaA = _colecaoDedicadaEnergia(a.nome);
+      final energiaB = _colecaoDedicadaEnergia(b.nome);
+      if (energiaA != energiaB) return energiaA ? 1 : -1;
       final da = _datasJapanPorId[a.nome.split('_').first];
       final db = _datasJapanPorId[b.nome.split('_').first];
       if (da != null && db != null) return db.compareTo(da);
@@ -700,6 +708,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       final agora = DateTime.now();
       final hoje = DateTime(agora.year, agora.month, agora.day);
       pastas.sort((a, b) {
+        final energiaA = _colecaoDedicadaEnergia(_nomePasta(a));
+        final energiaB = _colecaoDedicadaEnergia(_nomePasta(b));
+        if (energiaA != energiaB) return energiaA ? 1 : -1;
         final idA = idDaPasta(a), idB = idDaPasta(b);
         final dataA = datasCatalogo[idA], dataB = datasCatalogo[idB];
         final futuraA = dataA != null && dataA.isAfter(hoje);
