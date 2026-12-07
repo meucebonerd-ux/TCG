@@ -2253,7 +2253,7 @@ class _CartaDetalheScreenState extends State<CartaDetalheScreen> {
   void initState() {
     super.initState();
     _cartas = widget.cartas.isEmpty ? <Carta>[widget.carta] : widget.cartas;
-    _indiceAtual = widget.initialIndex.clamp(0, _cartas.length - 1);
+    _indiceAtual = widget.initialIndex.clamp(0, _cartas.length - 1).toInt();
     _pageController = PageController(initialPage: _indiceAtual);
   }
 
