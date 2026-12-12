@@ -847,6 +847,14 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final arquivo = File(colecao.pasta.path + '/cartas.json');
     if (!await arquivo.exists()) return;
     try {
+      // Exportações antigas podem conter dezenas de MB de HTML/metadados por
+      // carta. Não as decodifica integralmente durante a abertura da coleção:
+      // o índice internacional continua sendo a fonte principal e mantém
+      // todas as cartas, evitando pressão de memória em aparelhos Android.
+      if (await arquivo.length() > 8 * 1024 * 1024) {
+        debugPrint('Complemento de raridade ignorado por tamanho: ${colecao.nome}');
+        return;
+      }
       final raw = await compute(_decodificarJsonString, await arquivo.readAsString());
       if (raw is! Map || raw['cards'] is! List) return;
 
@@ -1373,13 +1381,18 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         // quando a expansão as numera em sequência, sem depender do nome.
         final numeroA = _numeroDaColecao(a);
         final numeroB = _numeroDaColecao(b);
+
+        // Comparador total e transitivo: cartas numeradas primeiro por número;
+        // cartas sem número ficam depois, em ordem alfabética. Não misturar
+        // comparação numérica e alfabética par a par, pois isso cria ciclos
+        // e pode fazer o sort falhar ao abrir certas coleções antigas.
+        final semNumeroA = numeroA == null ? 1 : 0;
+        final semNumeroB = numeroB == null ? 1 : 0;
+        final grupoNumero = semNumeroA.compareTo(semNumeroB);
+        if (grupoNumero != 0) return grupoNumero;
         if (numeroA != null && numeroB != null) {
           final numero = numeroA.compareTo(numeroB);
           if (numero != 0) return numero;
-        } else if (numeroA != null) {
-          return -1;
-        } else if (numeroB != null) {
-          return 1;
         }
         final nome = _chaveAlfabetica(a).compareTo(_chaveAlfabetica(b));
         if (nome != 0) return nome;
