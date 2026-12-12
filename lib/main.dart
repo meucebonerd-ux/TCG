@@ -1172,6 +1172,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     return nome;
   }
 
+  int? _numeroDaColecao(Carta carta) {
+    final dados = carta.dados;
+    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
+    if (numeroSort != null) return numeroSort;
+    final numero = _texto(dados, 'number').trim();
+    final match = RegExp(r'^(\\d+)').firstMatch(numero);
+    return match == null ? null : int.tryParse(match.group(1)!);
+  }
+
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
     if (valor == null) return;
     if (valor is String || valor is num) {
@@ -1306,6 +1315,20 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       if (ga == 0) {
         final tipo = _ordemTipoPokemon(a).compareTo(_ordemTipoPokemon(b));
         if (tipo != 0) return tipo;
+
+        // Dentro de cada tipo, respeita a numeração oficial da coleção.
+        // Isso mantém próximas as famílias evolutivas e formas alternativas
+        // quando a expansão as numera em sequência, sem depender do nome.
+        final numeroA = _numeroDaColecao(a);
+        final numeroB = _numeroDaColecao(b);
+        if (numeroA != null && numeroB != null) {
+          final numero = numeroA.compareTo(numeroB);
+          if (numero != 0) return numero;
+        } else if (numeroA != null) {
+          return -1;
+        } else if (numeroB != null) {
+          return 1;
+        }
         final nome = _chaveAlfabetica(a).compareTo(_chaveAlfabetica(b));
         if (nome != 0) return nome;
       } else if (ga == 1) {
