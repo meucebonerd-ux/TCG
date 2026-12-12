@@ -1266,7 +1266,6 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'rare shiny',
       'rare ultra',
       'rare holo gx',
-      'rare holo ex',
       'rare holo v',
       'rare holo vmax',
       'rare holo vstar',
