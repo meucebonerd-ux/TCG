@@ -842,6 +842,141 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       .replaceAll(RegExp(r'[-_]+'), ' ')
       .trim();
 
+  // Fonte suplementar opcional: nunca substitui o índice internacional.
+  Future<void> _complementarRaridadesInternacionais(Colecao colecao, List<Carta> cartas) async {
+    final arquivo = File(colecao.pasta.path + '/cartas.json');
+    if (!await arquivo.exists()) return;
+    try {
+      // Exportações antigas podem conter dezenas de MB de HTML/metadados por
+      // carta. Não as decodifica integralmente durante a abertura da coleção:
+      // o índice internacional continua sendo a fonte principal e mantém
+      // todas as cartas, evitando pressão de memória em aparelhos Android.
+      if (await arquivo.length() > 8 * 1024 * 1024) {
+        debugPrint('Complemento de raridade ignorado por tamanho: ${colecao.nome}');
+        return;
+      }
+      final raw = await compute(_decodificarJsonString, await arquivo.readAsString());
+      if (raw is! Map || raw['cards'] is! List) return;
+
+      final porSlug = <String, Map<String, dynamic>>{};
+      final porNomeNumero = <String, List<Map<String, dynamic>>>{};
+      String chaveNomeNumero(String nome, String numero) =>
+          _normalizarChave(nome) + '|' + numero.replaceAll(RegExp(r'[^0-9/]'), '');
+
+      String numeroCanonico(dynamic valor) {
+        final texto = (valor ?? '').toString().trim();
+        final match = RegExp(r'(\d{1,4}\s*/\s*\d{1,4})').firstMatch(texto);
+        return match == null ? '' : match.group(1)!.replaceAll(RegExp(r'\s+'), '');
+      }
+
+      void registrarSlug(String valor, Map<String, dynamic> fonte) {
+        var slug = valor.trim();
+        if (slug.isEmpty) return;
+        final uri = Uri.tryParse(slug);
+        if (uri != null && uri.pathSegments.isNotEmpty) {
+          slug = uri.pathSegments.last;
+        }
+        slug = slug.replaceFirst(RegExp(r'\.(html?|json)$', caseSensitive: false), '');
+        slug = slug.split('?').first.split('#').first;
+        final normalizado = _normalizarChave(slug);
+        if (normalizado.isNotEmpty) porSlug.putIfAbsent(normalizado, () => fonte);
+      }
+
+      for (final item in raw['cards'] as List) {
+        if (item is! Map) continue;
+        final fonte = Map<String, dynamic>.from(item);
+        final paginaRaw = fonte['dadosPagina'];
+        final pagina = paginaRaw is Map ? paginaRaw : const <dynamic, dynamic>{};
+
+        for (final campo in const ['slug', 'url', 'cardUrl', 'pageUrl']) {
+          registrarSlug((fonte[campo] ?? '').toString(), fonte);
+          registrarSlug((pagina[campo] ?? '').toString(), fonte);
+        }
+
+        final nome = (fonte['nome'] ?? fonte['name'] ??
+            pagina['nome'] ?? pagina['name'] ?? '').toString().trim();
+
+        var numero = '';
+        for (final campo in const ['number', 'cardNumber', 'numero', 'card_number']) {
+          numero = numeroCanonico(fonte[campo] ?? pagina[campo]);
+          if (numero.isNotEmpty) break;
+        }
+        final texto = (pagina['textoPagina'] ?? fonte['textoPagina'] ??
+            pagina['pageText'] ?? fonte['pageText'] ?? '').toString();
+        if (numero.isEmpty && texto.isNotEmpty) {
+          final match = RegExp(
+            r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})',
+            caseSensitive: false,
+          ).firstMatch(texto);
+          if (match != null) numero = numeroCanonico(match.group(1));
+        }
+        if (nome.isNotEmpty && numero.isNotEmpty) {
+          porNomeNumero.putIfAbsent(chaveNomeNumero(nome, numero),
+              () => <Map<String, dynamic>>[]).add(fonte);
+        }
+      }
+
+      var correspondencias = 0;
+      for (var i = 0; i < cartas.length; i++) {
+        final carta = cartas[i];
+        final dados = carta.dados;
+        if (dados == null) continue;
+
+        Map<String, dynamic>? fonte;
+        final slugIndexado = _texto(dados, 'slug').trim();
+        final arquivoIndexado = _arquivoDaCarta(dados);
+        if (slugIndexado.isNotEmpty) {
+          fonte = porSlug[_normalizarChave(slugIndexado)];
+        }
+        if (fonte == null && arquivoIndexado.isNotEmpty) {
+          fonte = porSlug[_normalizarChave(_slugDoArquivoLocal(arquivoIndexado))];
+        }
+
+        if (fonte == null) {
+          final nome = _texto(dados, 'name').trim().isNotEmpty
+              ? _texto(dados, 'name').trim()
+              : carta.nome.trim();
+          final numero = numeroCanonico(_texto(dados, 'number'));
+          if (nome.isNotEmpty && numero.isNotEmpty) {
+            final candidatas = porNomeNumero[chaveNomeNumero(nome, numero)];
+            if (candidatas != null && candidatas.length == 1) {
+              fonte = candidatas.single;
+            }
+          }
+        }
+        if (fonte == null) continue;
+
+        final paginaRaw = fonte['dadosPagina'];
+        final pagina = paginaRaw is Map ? paginaRaw : const <dynamic, dynamic>{};
+        final enriquecidos = Map<String, dynamic>.from(dados);
+        final textoPagina = (pagina['textoPagina'] ?? fonte['textoPagina'] ??
+            pagina['pageText'] ?? fonte['pageText'] ?? '').toString();
+        if (textoPagina.isNotEmpty) enriquecidos['textoPagina'] = textoPagina;
+
+        for (final campo in const [
+          'characteristics', 'infoFooter', 'rarity', 'rarities',
+          'rarityCode', 'rarityName', 'cardRarity',
+        ]) {
+          final valor = fonte[campo] ?? pagina[campo];
+          if (valor != null && valor.toString().trim().isNotEmpty) {
+            enriquecidos[campo] = valor;
+          }
+        }
+        cartas[i] = Carta(
+          nome: carta.nome,
+          arquivo: carta.arquivo,
+          dados: enriquecidos,
+          collectionName: carta.collectionName,
+          collectionId: carta.collectionId,
+        );
+        correspondencias++;
+      }
+      debugPrint('Metadados suplementares: $correspondencias correspondências em ' + cartas.length.toString() + ' cartas.');
+    } catch (e) {
+      debugPrint('Metadados suplementares ignorados: $e');
+    }
+  }
+
   Future<List<Carta>> _carregarCartasDaColecao(Colecao colecao) async {
     final id = colecao.nome.split('_').first;
     final cacheKey = (_bibliotecaJapan ? 'jp:' : 'int:') + id;
@@ -912,6 +1047,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       ));
     }
 
+    // Complemento opcional; preserva todas as cartas e o carregamento original.
+    await _complementarRaridadesInternacionais(colecao, cartas);
     _ordenarCartas(cartas);
     _cartasPorColecao[cacheKey] = cartas;
     return cartas;
@@ -1043,6 +1180,67 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     return nome;
   }
 
+  int? _numeroDaColecao(Carta carta) {
+    final dados = carta.dados;
+    if (dados == null) return null;
+
+    // Algumas coleções antigas armazenam "0" em number/numberSort,
+    // embora o número verdadeiro esteja em characteristics/infoFooter
+    // ou no texto da página do TCG Collector.
+    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
+    if (numeroSort != null && numeroSort > 0) return numeroSort;
+
+    int? extrairNumero(String valor) {
+      final match = RegExp(r'^\s*(\d{1,4})\s*(?:/|$)').firstMatch(valor.trim());
+      if (match == null) return null;
+      final numero = int.tryParse(match.group(1)!);
+      return numero != null && numero > 0 ? numero : null;
+    }
+
+    final numero = extrairNumero(_texto(dados, 'number'));
+    if (numero != null) return numero;
+
+    // O TCG Collector expõe o número impresso em campos diferentes
+    // conforme a geração do catálogo e a região da coleção.
+    final textos = <String>[];
+    for (final campo in const ['characteristics', 'infoFooter']) {
+      final valor = dados[campo];
+      if (valor is Iterable) {
+        textos.addAll(valor.map((item) => item.toString()));
+      } else if (valor != null) {
+        textos.add(valor.toString());
+      }
+    }
+
+    final pagina = dados['dadosPagina'];
+    if (pagina is Map) {
+      final texto = pagina['textoPagina'] ?? pagina['pageText'];
+      if (texto != null) textos.add(texto.toString());
+      for (final campo in const ['characteristics', 'infoFooter']) {
+        final valor = pagina[campo];
+        if (valor is Iterable) {
+          textos.addAll(valor.map((item) => item.toString()));
+        } else if (valor != null) {
+          textos.add(valor.toString());
+        }
+      }
+    }
+    final textoPagina = dados['textoPagina'] ?? dados['pageText'];
+    if (textoPagina != null) textos.add(textoPagina.toString());
+
+    for (final texto in textos) {
+      final rotulado = RegExp(
+        r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})',
+        caseSensitive: false,
+      ).firstMatch(texto);
+      if (rotulado != null) {
+        final encontrado = extrairNumero(rotulado.group(1)!);
+        if (encontrado != null) return encontrado;
+      }
+    }
+    return null;
+  }
+
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
     if (valor == null) return;
     if (valor is String || valor is num) {
@@ -1084,6 +1282,29 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         valores.addAll(_valoresDeRaridade(dados[campo]));
       }
     }
+
+    // Exportações do TCG Collector (principalmente as japonesas) guardam
+    // a raridade em characteristics/infoFooter como texto:
+    // ["Rarity Art Rare (AR)", "Rarity", "Art Rare (AR)"].
+    for (final campo in const ['characteristics', 'infoFooter']) {
+      if (dados.containsKey(campo)) {
+        valores.addAll(_valoresDeRaridade(dados[campo]));
+      }
+    }
+
+    // Nas páginas internacionais, a exportação antiga registra a raridade
+    // apenas no texto corrido: "... Card number 1/168 Rarity Ultra Rare
+    // Illustrators ...". Extrai somente o trecho após "Rarity" para evitar
+    // falsos positivos causados por palavras do texto de ataques/descrições.
+    final textoPagina = dados['textoPagina']?.toString() ?? '';
+    if (textoPagina.isNotEmpty) {
+      final match = RegExp(
+        r'\bRarity\s*[:#-]?\s*(.+?)(?=\s+Illustrators?\b|\s+Pok[eé]dex\b|\s+Card format\b|$)',
+        caseSensitive: false,
+      ).firstMatch(textoPagina);
+      if (match != null) valores.add(match.group(1)!);
+    }
+
     if (valores.isEmpty) return false;
 
     const siglas = <String>{
@@ -1102,11 +1323,22 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'hyper rare',
       'secret rare',
       'triple rare',
+      'ace spec rare',
       'amazing rare',
       'radiant rare',
       'shiny rare',
       'shiny ultra rare',
       'shiny secret rare',
+      'rainbow rare',
+      'rare rainbow',
+      'rare secret',
+      'rare shiny',
+      'rare ultra',
+      'rare holo gx',
+      'rare holo v',
+      'rare holo vmax',
+      'rare holo vstar',
+      'rare prime',
       'full art',
     ];
 
@@ -1143,6 +1375,25 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       if (ga == 0) {
         final tipo = _ordemTipoPokemon(a).compareTo(_ordemTipoPokemon(b));
         if (tipo != 0) return tipo;
+
+        // Dentro de cada tipo, respeita a numeração oficial da coleção.
+        // Isso mantém próximas as famílias evolutivas e formas alternativas
+        // quando a expansão as numera em sequência, sem depender do nome.
+        final numeroA = _numeroDaColecao(a);
+        final numeroB = _numeroDaColecao(b);
+
+        // Comparador total e transitivo: cartas numeradas primeiro por número;
+        // cartas sem número ficam depois, em ordem alfabética. Não misturar
+        // comparação numérica e alfabética par a par, pois isso cria ciclos
+        // e pode fazer o sort falhar ao abrir certas coleções antigas.
+        final semNumeroA = numeroA == null ? 1 : 0;
+        final semNumeroB = numeroB == null ? 1 : 0;
+        final grupoNumero = semNumeroA.compareTo(semNumeroB);
+        if (grupoNumero != 0) return grupoNumero;
+        if (numeroA != null && numeroB != null) {
+          final numero = numeroA.compareTo(numeroB);
+          if (numero != 0) return numero;
+        }
         final nome = _chaveAlfabetica(a).compareTo(_chaveAlfabetica(b));
         if (nome != 0) return nome;
       } else if (ga == 1) {
