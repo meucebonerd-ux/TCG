@@ -946,15 +946,14 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         if (textoPagina.isNotEmpty) {
           enriquecidos['textoPagina'] = textoPagina;
 
-          // Exportações internacionais antigas frequentemente guardam a
-          // cadeia evolutiva apenas no texto da página, não em evolvesFrom.
+          // Recupera metadados ausentes nas exportacoes internacionais antigas.
           if ((enriquecidos['evolvesFrom'] ?? '').toString().trim().isEmpty) {
             final evolucao = RegExp(
               r'\bEvolves\s+from\s+(.+?)(?=\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card\s+number|Illustrator|Rarity)\b|$)',
               caseSensitive: false,
             ).firstMatch(textoPagina);
             if (evolucao != null) {
-              final nomeAnterior = evolucao.group(1)!.trim().replaceAll(RegExp(r'[.,;]+        cartas[i] = Carta(
+              final anterior = evolucao.group(1)!.trim().replaceAll(RegExp(r'[.,;]+        cartas[i] = Carta(
           nome: carta.nome,
           arquivo: carta.arquivo,
           dados: enriquecidos,
@@ -1039,11 +1038,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       ));
     }
 
-    // O complemento é exclusivo da biblioteca internacional.
-    // A biblioteca JP mantém integralmente seus metadados e sua ordenação atuais.
-    if (!_bibliotecaJapan) {
-      await _complementarRaridadesInternacionais(colecao, cartas);
-    }
+    // Complemento exclusivo da biblioteca internacional; JP permanece intocada.
+    if (!_bibliotecaJapan) await _complementarRaridadesInternacionais(colecao, cartas);
     _ordenarCartas(cartas);
     _cartasPorColecao[cacheKey] = cartas;
     return cartas;
@@ -2698,25 +2694,18 @@ class _CartaDetalheScreenState extends State<CartaDetalheScreen> {
   }
 }
 ), '');
-              if (nomeAnterior.isNotEmpty) enriquecidos['evolvesFrom'] = nomeAnterior;
+              if (anterior.isNotEmpty) enriquecidos['evolvesFrom'] = anterior;
             }
           }
-
           if ((enriquecidos['stage'] ?? '').toString().trim().isEmpty) {
             final estagio = RegExp(
               r'\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION|MEGA)\b',
               caseSensitive: false,
             ).firstMatch(textoPagina);
-            if (estagio != null) {
-              enriquecidos['stage'] = estagio.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
-            }
+            if (estagio != null) enriquecidos['stage'] = estagio.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
           }
-
           if ((enriquecidos['number'] ?? '').toString().trim().isEmpty) {
-            final numero = RegExp(
-              r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})',
-              caseSensitive: false,
-            ).firstMatch(textoPagina);
+            final numero = RegExp(r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})', caseSensitive: false).firstMatch(textoPagina);
             if (numero != null) enriquecidos['number'] = numero.group(1)!.replaceAll(RegExp(r'\s+'), '');
           }
         }
