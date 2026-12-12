@@ -842,6 +842,150 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       .replaceAll(RegExp(r'[-_]+'), ' ')
       .trim();
 
+  // Fonte suplementar opcional: nunca substitui o índice internacional.
+  Future<void> _complementarRaridadesInternacionais(Colecao colecao, List<Carta> cartas) async {
+    final arquivo = File(colecao.pasta.path + '/cartas.json');
+    if (!await arquivo.exists()) return;
+    try {
+      final raw = await compute(_decodificarJsonString, await arquivo.readAsString());
+      if (raw is! Map || raw['cards'] is! List) return;
+
+      final porSlug = <String, Map<String, dynamic>>{};
+      final porNomeNumero = <String, List<Map<String, dynamic>>>{};
+      String chaveNomeNumero(String nome, String numero) =>
+          _normalizarChave(nome) + '|' + numero.replaceAll(RegExp(r'[^0-9/]'), '');
+
+      String numeroCanonico(dynamic valor) {
+        final texto = (valor ?? '').toString().trim();
+        final match = RegExp(r'(\d{1,4}\s*/\s*\d{1,4})').firstMatch(texto);
+        return match == null ? '' : match.group(1)!.replaceAll(RegExp(r'\s+'), '');
+      }
+
+      void registrarSlug(String valor, Map<String, dynamic> fonte) {
+        var slug = valor.trim();
+        if (slug.isEmpty) return;
+        final uri = Uri.tryParse(slug);
+        if (uri != null && uri.pathSegments.isNotEmpty) {
+          slug = uri.pathSegments.last;
+        }
+        slug = slug.replaceFirst(RegExp(r'\.(html?|json)$', caseSensitive: false), '');
+        slug = slug.split('?').first.split('#').first;
+        final normalizado = _normalizarChave(slug);
+        if (normalizado.isNotEmpty) porSlug.putIfAbsent(normalizado, () => fonte);
+      }
+
+      for (final item in raw['cards'] as List) {
+        if (item is! Map) continue;
+        final fonte = Map<String, dynamic>.from(item);
+        final paginaRaw = fonte['dadosPagina'];
+        final pagina = paginaRaw is Map ? paginaRaw : const <dynamic, dynamic>{};
+
+        for (final campo in const ['slug', 'url', 'cardUrl', 'pageUrl']) {
+          registrarSlug((fonte[campo] ?? '').toString(), fonte);
+          registrarSlug((pagina[campo] ?? '').toString(), fonte);
+        }
+
+        final nome = (fonte['nome'] ?? fonte['name'] ??
+            pagina['nome'] ?? pagina['name'] ?? '').toString().trim();
+
+        var numero = '';
+        for (final campo in const ['number', 'cardNumber', 'numero', 'card_number']) {
+          numero = numeroCanonico(fonte[campo] ?? pagina[campo]);
+          if (numero.isNotEmpty) break;
+        }
+        final texto = (pagina['textoPagina'] ?? fonte['textoPagina'] ??
+            pagina['pageText'] ?? fonte['pageText'] ?? '').toString();
+        if (numero.isEmpty && texto.isNotEmpty) {
+          final match = RegExp(
+            r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})',
+            caseSensitive: false,
+          ).firstMatch(texto);
+          if (match != null) numero = numeroCanonico(match.group(1));
+        }
+        if (nome.isNotEmpty && numero.isNotEmpty) {
+          porNomeNumero.putIfAbsent(chaveNomeNumero(nome, numero),
+              () => <Map<String, dynamic>>[]).add(fonte);
+        }
+      }
+
+      var correspondencias = 0;
+      for (var i = 0; i < cartas.length; i++) {
+        final carta = cartas[i];
+        final dados = carta.dados;
+        if (dados == null) continue;
+
+        Map<String, dynamic>? fonte;
+        final slugIndexado = _texto(dados, 'slug').trim();
+        final arquivoIndexado = _arquivoDaCarta(dados);
+        if (slugIndexado.isNotEmpty) {
+          fonte = porSlug[_normalizarChave(slugIndexado)];
+        }
+        if (fonte == null && arquivoIndexado.isNotEmpty) {
+          fonte = porSlug[_normalizarChave(_slugDoArquivoLocal(arquivoIndexado))];
+        }
+
+        if (fonte == null) {
+          final nome = _texto(dados, 'name').trim().isNotEmpty
+              ? _texto(dados, 'name').trim()
+              : carta.nome.trim();
+          final numero = numeroCanonico(_texto(dados, 'number'));
+          if (nome.isNotEmpty && numero.isNotEmpty) {
+            final candidatas = porNomeNumero[chaveNomeNumero(nome, numero)];
+            if (candidatas != null && candidatas.length == 1) {
+              fonte = candidatas.single;
+            }
+          }
+        }
+        if (fonte == null) continue;
+
+        final paginaRaw = fonte['dadosPagina'];
+        final pagina = paginaRaw is Map ? paginaRaw : const <dynamic, dynamic>{};
+        final enriquecidos = Map<String, dynamic>.from(dados);
+        final textoPagina = (pagina['textoPagina'] ?? fonte['textoPagina'] ??
+            pagina['pageText'] ?? fonte['pageText'] ?? '').toString();
+        if (textoPagina.isNotEmpty) {
+          enriquecidos['textoPagina'] = textoPagina;
+          // Recupera dados evolutivos que ficaram apenas no texto das paginas internacionais antigas.
+          if ((enriquecidos['evolvesFrom'] ?? '').toString().trim().isEmpty) {
+            final evolucao = RegExp(r'\bEvolves\s+from\s+(.+?)\s+(?:HP|Pok[eé]mon|Stage|Type|Weakness|Resistance|Retreat|Expansion|Card\s+number|Illustrator|Rarity)\b', caseSensitive: false).firstMatch(textoPagina);
+            if (evolucao != null) {
+              var anterior = evolucao.group(1)!.trim();
+              while (anterior.endsWith('.') || anterior.endsWith(',') || anterior.endsWith(';')) { anterior = anterior.substring(0, anterior.length - 1).trimRight(); }
+              if (anterior.isNotEmpty) enriquecidos['evolvesFrom'] = anterior;
+            }
+          }
+          if ((enriquecidos['stage'] ?? '').toString().trim().isEmpty) {
+            final estagio = RegExp(r'\b(Basic|Stage\s*1|Stage\s*2|Level[- ]?Up|Restored|BREAK|LEGEND|VMAX|VSTAR|V-UNION|MEGA)\b', caseSensitive: false).firstMatch(textoPagina);
+            if (estagio != null) enriquecidos['stage'] = estagio.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
+          }
+          if ((enriquecidos['number'] ?? '').toString().trim().isEmpty) {
+            final numero = RegExp(r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})', caseSensitive: false).firstMatch(textoPagina);
+            if (numero != null) enriquecidos['number'] = numero.group(1)!.replaceAll(RegExp(r'\s+'), '');
+          }
+        }
+        for (final campo in const [
+          'characteristics', 'infoFooter', 'rarity', 'rarities',
+          'rarityCode', 'rarityName', 'cardRarity', 'stage', 'evolvesFrom', 'number', 'numberSort', 'types',
+        ]) {
+          final valor = fonte[campo] ?? pagina[campo];
+          final atual = enriquecidos[campo];
+          if (valor != null && valor.toString().trim().isNotEmpty && (atual == null || atual.toString().trim().isEmpty)) enriquecidos[campo] = valor;
+        }
+        cartas[i] = Carta(
+          nome: carta.nome,
+          arquivo: carta.arquivo,
+          dados: enriquecidos,
+          collectionName: carta.collectionName,
+          collectionId: carta.collectionId,
+        );
+        correspondencias++;
+      }
+      debugPrint('Metadados suplementares: $correspondencias correspondências em ' + cartas.length.toString() + ' cartas.');
+    } catch (e) {
+      debugPrint('Metadados suplementares ignorados: $e');
+    }
+  }
+
   Future<List<Carta>> _carregarCartasDaColecao(Colecao colecao) async {
     final id = colecao.nome.split('_').first;
     final cacheKey = (_bibliotecaJapan ? 'jp:' : 'int:') + id;
@@ -912,6 +1056,8 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       ));
     }
 
+    // O complemento de metadados atua somente na biblioteca internacional.
+    if (!_bibliotecaJapan) await _complementarRaridadesInternacionais(colecao, cartas);
     _ordenarCartas(cartas);
     _cartasPorColecao[cacheKey] = cartas;
     return cartas;
@@ -1043,6 +1189,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     return nome;
   }
 
+  int? _numeroDaColecao(Carta carta) {
+    final dados = carta.dados;
+    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
+    if (numeroSort != null) return numeroSort;
+    final numero = _texto(dados, 'number').trim();
+    final match = RegExp(r'^(\d+)').firstMatch(numero);
+    return match == null ? null : int.tryParse(match.group(1)!);
+  }
+
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
     if (valor == null) return;
     if (valor is String || valor is num) {
@@ -1084,6 +1239,29 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         valores.addAll(_valoresDeRaridade(dados[campo]));
       }
     }
+
+    // Exportações do TCG Collector (principalmente as japonesas) guardam
+    // a raridade em characteristics/infoFooter como texto:
+    // ["Rarity Art Rare (AR)", "Rarity", "Art Rare (AR)"].
+    for (final campo in const ['characteristics', 'infoFooter']) {
+      if (dados.containsKey(campo)) {
+        valores.addAll(_valoresDeRaridade(dados[campo]));
+      }
+    }
+
+    // Nas páginas internacionais, a exportação antiga registra a raridade
+    // apenas no texto corrido: "... Card number 1/168 Rarity Ultra Rare
+    // Illustrators ...". Extrai somente o trecho após "Rarity" para evitar
+    // falsos positivos causados por palavras do texto de ataques/descrições.
+    final textoPagina = dados['textoPagina']?.toString() ?? '';
+    if (textoPagina.isNotEmpty) {
+      final match = RegExp(
+        r'\bRarity\s*[:#-]?\s*(.+?)(?=\s+Illustrators?\b|\s+Pok[eé]dex\b|\s+Card format\b|$)',
+        caseSensitive: false,
+      ).firstMatch(textoPagina);
+      if (match != null) valores.add(match.group(1)!);
+    }
+
     if (valores.isEmpty) return false;
 
     const siglas = <String>{
@@ -1102,11 +1280,22 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       'hyper rare',
       'secret rare',
       'triple rare',
+      'ace spec rare',
       'amazing rare',
       'radiant rare',
       'shiny rare',
       'shiny ultra rare',
       'shiny secret rare',
+      'rainbow rare',
+      'rare rainbow',
+      'rare secret',
+      'rare shiny',
+      'rare ultra',
+      'rare holo gx',
+      'rare holo v',
+      'rare holo vmax',
+      'rare holo vstar',
+      'rare prime',
       'full art',
     ];
 
@@ -1129,10 +1318,70 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       return 3;
     }
 
+    // Resolve as famílias a partir de evolvesFrom, sem aproximar espécies
+    // apenas por semelhança de nome. A chave inclui o tipo para não misturar
+    // cartas homônimas de tipos distintos.
+    String nomePokemon(Carta carta) {
+      final nome = _texto(carta.dados, 'name').trim();
+      return _normalizarChave(nome.isNotEmpty ? nome : carta.nome);
+    }
+
+    final porNomeETipo = <String, Carta>{};
+    for (final carta in cartas) {
+      if (grupo(carta) != 0) continue;
+      porNomeETipo.putIfAbsent(
+        '${_ordemTipoPokemon(carta)}|${nomePokemon(carta)}',
+        () => carta,
+      );
+    }
+
+    String chaveFamilia(Carta carta) {
+      final tipo = _ordemTipoPokemon(carta);
+      var atual = nomePokemon(carta);
+      final visitados = <String>{};
+      while (atual.isNotEmpty && visitados.add(atual)) {
+        final membro = porNomeETipo['$tipo|$atual'];
+        if (membro == null) break;
+        final anterior = _normalizarChave(
+          _texto(membro.dados, 'evolvesFrom').trim(),
+        );
+        if (anterior.isEmpty) break;
+        atual = anterior;
+      }
+      return '$tipo|$atual';
+    }
+
+    int ordemEstagio(Carta carta) {
+      final estagio = _normalizarChave(_texto(carta.dados, 'stage'));
+      if (estagio == 'basic') return 0;
+      if (estagio == 'stage 1') return 1;
+      if (estagio == 'stage 2') return 2;
+      if (estagio == 'vmax' || estagio == 'vstar' ||
+          estagio == 'mega' || estagio == 'mega evolution') return 3;
+      return 4;
+    }
+
+    final posicaoOriginal = <Carta, int>{};
+    final numeroFamilia = <String, int>{};
+    final primeiraPosicaoFamilia = <String, int>{};
+    final familiaPorCarta = <Carta, String>{};
+    for (var i = 0; i < cartas.length; i++) {
+      final carta = cartas[i];
+      posicaoOriginal[carta] = i;
+      if (grupo(carta) != 0) continue;
+      final familia = chaveFamilia(carta);
+      familiaPorCarta[carta] = familia;
+      primeiraPosicaoFamilia.putIfAbsent(familia, () => i);
+      final numero = _numeroDaColecao(carta);
+      if (numero != null) {
+        final anterior = numeroFamilia[familia];
+        if (anterior == null || numero < anterior) numeroFamilia[familia] = numero;
+      }
+    }
+
     cartas.sort((a, b) {
-      // Raridades AR ou superiores ficam depois de todas as cartas comuns,
-      // incluindo os Pokémon ex regulares (Double Rare/RR). A regra é comum
-      // às bibliotecas internacional e japonesa.
+      // AR+ ficam após as cartas comuns; Double Rare e ex regulares continuam
+      // na posição normal. A regra vale para as duas bibliotecas.
       final raridadeA = _ehRaridadeARouSuperior(a) ? 1 : 0;
       final raridadeB = _ehRaridadeARouSuperior(b) ? 1 : 0;
       if (raridadeA != raridadeB) return raridadeA.compareTo(raridadeB);
@@ -1143,8 +1392,35 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       if (ga == 0) {
         final tipo = _ordemTipoPokemon(a).compareTo(_ordemTipoPokemon(b));
         if (tipo != 0) return tipo;
-        final nome = _chaveAlfabetica(a).compareTo(_chaveAlfabetica(b));
-        if (nome != 0) return nome;
+
+        final familiaA = familiaPorCarta[a] ?? '';
+        final familiaB = familiaPorCarta[b] ?? '';
+        if (familiaA != familiaB) {
+          final numeroA = numeroFamilia[familiaA];
+          final numeroB = numeroFamilia[familiaB];
+          if (numeroA != null && numeroB != null) {
+            final comparacao = numeroA.compareTo(numeroB);
+            if (comparacao != 0) return comparacao;
+          } else if (numeroA != null) {
+            return -1;
+          } else if (numeroB != null) {
+            return 1;
+          }
+          final posA = primeiraPosicaoFamilia[familiaA] ?? posicaoOriginal[a] ?? 0;
+          final posB = primeiraPosicaoFamilia[familiaB] ?? posicaoOriginal[b] ?? 0;
+          final posicao = posA.compareTo(posB);
+          if (posicao != 0) return posicao;
+        } else {
+          final estagio = ordemEstagio(a).compareTo(ordemEstagio(b));
+          if (estagio != 0) return estagio;
+          final numeroA = _numeroDaColecao(a);
+          final numeroB = _numeroDaColecao(b);
+          if (numeroA != null && numeroB != null) {
+            final numero = numeroA.compareTo(numeroB);
+            if (numero != 0) return numero;
+          }
+        }
+        return (posicaoOriginal[a] ?? 0).compareTo(posicaoOriginal[b] ?? 0);
       } else if (ga == 1) {
         final sub = _ordemTreinador(a).compareTo(_ordemTreinador(b));
         if (sub != 0) return sub;
@@ -1203,7 +1479,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                       final item = resultados[index]; final id = item.nome.split('_').first;
                       return ListTile(leading: SizedBox(width: 52, height: 52, child: _imagemLogo(item)),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
+                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.totalCartas} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
                     })),
               ]),
@@ -1217,7 +1493,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       _catalogoScrollOffset = _catalogoScrollController.hasClients
           ? _catalogoScrollController.offset
           : _catalogoScrollOffset;
-      setState(() => colecaoSelecionada = selecionada);
+      // A busca apenas localiza a coleção; a abertura precisa passar pelo
+      // mesmo carregador usado ao tocar diretamente no card da grade.
+      await _abrirColecao(selecionada);
     }
   }
 
