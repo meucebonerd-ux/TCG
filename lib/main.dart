@@ -1183,7 +1183,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     if (numeroSort != null && numeroSort > 0) return numeroSort;
 
     int? extrairNumero(String valor) {
-      final match = RegExp(r'^\\s*(\\d{1,4})\\s*(?:/|$)').firstMatch(valor.trim());
+      final match = RegExp(r'^\s*(\d{1,4})\s*(?:/|$)').firstMatch(valor.trim());
       if (match == null) return null;
       final numero = int.tryParse(match.group(1)!);
       return numero != null && numero > 0 ? numero : null;
@@ -1222,7 +1222,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
     for (final texto in textos) {
       final rotulado = RegExp(
-        r'\\bCard\\s*(?:number|no\\.?)\\s*[:#-]?\\s*(\\d{1,4}\\s*/\\s*\\d{1,4})',
+        r'\bCard\s*(?:number|no\.?)\s*[:#-]?\s*(\d{1,4}\s*/\s*\d{1,4})',
         caseSensitive: false,
       ).firstMatch(texto);
       if (rotulado != null) {
