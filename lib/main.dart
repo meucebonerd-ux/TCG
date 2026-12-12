@@ -1301,10 +1301,70 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       return 3;
     }
 
+    // Resolve as famílias a partir de evolvesFrom, sem aproximar espécies
+    // apenas por semelhança de nome. A chave inclui o tipo para não misturar
+    // cartas homônimas de tipos distintos.
+    String nomePokemon(Carta carta) {
+      final nome = _texto(carta.dados, 'name').trim();
+      return _normalizarChave(nome.isNotEmpty ? nome : carta.nome);
+    }
+
+    final porNomeETipo = <String, Carta>{};
+    for (final carta in cartas) {
+      if (grupo(carta) != 0) continue;
+      porNomeETipo.putIfAbsent(
+        '${_ordemTipoPokemon(carta)}|${nomePokemon(carta)}',
+        () => carta,
+      );
+    }
+
+    String chaveFamilia(Carta carta) {
+      final tipo = _ordemTipoPokemon(carta);
+      var atual = nomePokemon(carta);
+      final visitados = <String>{};
+      while (atual.isNotEmpty && visitados.add(atual)) {
+        final membro = porNomeETipo['$tipo|$atual'];
+        if (membro == null) break;
+        final anterior = _normalizarChave(
+          _texto(membro.dados, 'evolvesFrom').trim(),
+        );
+        if (anterior.isEmpty) break;
+        atual = anterior;
+      }
+      return '$tipo|$atual';
+    }
+
+    int ordemEstagio(Carta carta) {
+      final estagio = _normalizarChave(_texto(carta.dados, 'stage'));
+      if (estagio == 'basic') return 0;
+      if (estagio == 'stage 1') return 1;
+      if (estagio == 'stage 2') return 2;
+      if (estagio == 'vmax' || estagio == 'vstar' ||
+          estagio == 'mega' || estagio == 'mega evolution') return 3;
+      return 4;
+    }
+
+    final posicaoOriginal = <Carta, int>{};
+    final numeroFamilia = <String, int>{};
+    final primeiraPosicaoFamilia = <String, int>{};
+    final familiaPorCarta = <Carta, String>{};
+    for (var i = 0; i < cartas.length; i++) {
+      final carta = cartas[i];
+      posicaoOriginal[carta] = i;
+      if (grupo(carta) != 0) continue;
+      final familia = chaveFamilia(carta);
+      familiaPorCarta[carta] = familia;
+      primeiraPosicaoFamilia.putIfAbsent(familia, () => i);
+      final numero = _numeroDaColecao(carta);
+      if (numero != null) {
+        final anterior = numeroFamilia[familia];
+        if (anterior == null || numero < anterior) numeroFamilia[familia] = numero;
+      }
+    }
+
     cartas.sort((a, b) {
-      // Raridades AR ou superiores ficam depois de todas as cartas comuns,
-      // incluindo os Pokémon ex regulares (Double Rare/RR). A regra é comum
-      // às bibliotecas internacional e japonesa.
+      // AR+ ficam após as cartas comuns; Double Rare e ex regulares continuam
+      // na posição normal. A regra vale para as duas bibliotecas.
       final raridadeA = _ehRaridadeARouSuperior(a) ? 1 : 0;
       final raridadeB = _ehRaridadeARouSuperior(b) ? 1 : 0;
       if (raridadeA != raridadeB) return raridadeA.compareTo(raridadeB);
@@ -1316,21 +1376,34 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         final tipo = _ordemTipoPokemon(a).compareTo(_ordemTipoPokemon(b));
         if (tipo != 0) return tipo;
 
-        // Dentro de cada tipo, respeita a numeração oficial da coleção.
-        // Isso mantém próximas as famílias evolutivas e formas alternativas
-        // quando a expansão as numera em sequência, sem depender do nome.
-        final numeroA = _numeroDaColecao(a);
-        final numeroB = _numeroDaColecao(b);
-        if (numeroA != null && numeroB != null) {
-          final numero = numeroA.compareTo(numeroB);
-          if (numero != 0) return numero;
-        } else if (numeroA != null) {
-          return -1;
-        } else if (numeroB != null) {
-          return 1;
+        final familiaA = familiaPorCarta[a] ?? '';
+        final familiaB = familiaPorCarta[b] ?? '';
+        if (familiaA != familiaB) {
+          final numeroA = numeroFamilia[familiaA];
+          final numeroB = numeroFamilia[familiaB];
+          if (numeroA != null && numeroB != null) {
+            final comparacao = numeroA.compareTo(numeroB);
+            if (comparacao != 0) return comparacao;
+          } else if (numeroA != null) {
+            return -1;
+          } else if (numeroB != null) {
+            return 1;
+          }
+          final posA = primeiraPosicaoFamilia[familiaA] ?? posicaoOriginal[a] ?? 0;
+          final posB = primeiraPosicaoFamilia[familiaB] ?? posicaoOriginal[b] ?? 0;
+          final posicao = posA.compareTo(posB);
+          if (posicao != 0) return posicao;
+        } else {
+          final estagio = ordemEstagio(a).compareTo(ordemEstagio(b));
+          if (estagio != 0) return estagio;
+          final numeroA = _numeroDaColecao(a);
+          final numeroB = _numeroDaColecao(b);
+          if (numeroA != null && numeroB != null) {
+            final numero = numeroA.compareTo(numeroB);
+            if (numero != 0) return numero;
+          }
         }
-        final nome = _chaveAlfabetica(a).compareTo(_chaveAlfabetica(b));
-        if (nome != 0) return nome;
+        return (posicaoOriginal[a] ?? 0).compareTo(posicaoOriginal[b] ?? 0);
       } else if (ga == 1) {
         final sub = _ordemTreinador(a).compareTo(_ordemTreinador(b));
         if (sub != 0) return sub;
@@ -1389,7 +1462,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                       final item = resultados[index]; final id = item.nome.split('_').first;
                       return ListTile(leading: SizedBox(width: 52, height: 52, child: _imagemLogo(item)),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
+                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.totalCartas} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
                     })),
               ]),
@@ -1403,7 +1476,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       _catalogoScrollOffset = _catalogoScrollController.hasClients
           ? _catalogoScrollController.offset
           : _catalogoScrollOffset;
-      setState(() => colecaoSelecionada = selecionada);
+      // A busca apenas localiza a coleção; a abertura precisa passar pelo
+      // mesmo carregador usado ao tocar diretamente no card da grade.
+      await _abrirColecao(selecionada);
     }
   }
 
