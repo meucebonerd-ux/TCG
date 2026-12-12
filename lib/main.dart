@@ -1174,11 +1174,63 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
+    if (dados == null) return null;
+
+    // Algumas coleções antigas armazenam "0" em number/numberSort,
+    // embora o número verdadeiro esteja em characteristics/infoFooter
+    // ou no texto da página do TCG Collector.
     final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
-    if (numeroSort != null) return numeroSort;
-    final numero = _texto(dados, 'number').trim();
-    final match = RegExp(r'^(\\d+)').firstMatch(numero);
-    return match == null ? null : int.tryParse(match.group(1)!);
+    if (numeroSort != null && numeroSort > 0) return numeroSort;
+
+    int? extrairNumero(String valor) {
+      final match = RegExp(r'^\\s*(\\d{1,4})\\s*(?:/|$)').firstMatch(valor.trim());
+      if (match == null) return null;
+      final numero = int.tryParse(match.group(1)!);
+      return numero != null && numero > 0 ? numero : null;
+    }
+
+    final numero = extrairNumero(_texto(dados, 'number'));
+    if (numero != null) return numero;
+
+    // O TCG Collector expõe o número impresso em campos diferentes
+    // conforme a geração do catálogo e a região da coleção.
+    final textos = <String>[];
+    for (final campo in const ['characteristics', 'infoFooter']) {
+      final valor = dados[campo];
+      if (valor is Iterable) {
+        textos.addAll(valor.map((item) => item.toString()));
+      } else if (valor != null) {
+        textos.add(valor.toString());
+      }
+    }
+
+    final pagina = dados['dadosPagina'];
+    if (pagina is Map) {
+      final texto = pagina['textoPagina'] ?? pagina['pageText'];
+      if (texto != null) textos.add(texto.toString());
+      for (final campo in const ['characteristics', 'infoFooter']) {
+        final valor = pagina[campo];
+        if (valor is Iterable) {
+          textos.addAll(valor.map((item) => item.toString()));
+        } else if (valor != null) {
+          textos.add(valor.toString());
+        }
+      }
+    }
+    final textoPagina = dados['textoPagina'] ?? dados['pageText'];
+    if (textoPagina != null) textos.add(textoPagina.toString());
+
+    for (final texto in textos) {
+      final rotulado = RegExp(
+        r'\\bCard\\s*(?:number|no\\.?)\\s*[:#-]?\\s*(\\d{1,4}\\s*/\\s*\\d{1,4})',
+        caseSensitive: false,
+      ).firstMatch(texto);
+      if (rotulado != null) {
+        final encontrado = extrairNumero(rotulado.group(1)!);
+        if (encontrado != null) return encontrado;
+      }
+    }
+    return null;
   }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
