@@ -1041,7 +1041,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
     // Complemento opcional; preserva todas as cartas e o carregamento original.
     await _complementarRaridadesInternacionais(colecao, cartas);
-    _ordenarCartas(cartas);
+    _ordenarCartas(cartas, porNumeroAbsoluto: true);
     _cartasPorColecao[cacheKey] = cartas;
     return cartas;
   }
@@ -1292,7 +1292,32 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     return false;
   }
 
-  void _ordenarCartas(List<Carta> cartas) {
+  void _ordenarCartas(List<Carta> cartas, {bool porNumeroAbsoluto = false}) {
+    if (porNumeroAbsoluto) {
+      // Biblioteca internacional: todas as categorias seguem a numeração
+      // impressa da coleção, sem separar Pokémon, Treinadores ou Energias.
+      cartas.sort((a, b) {
+        final numeroA = _numeroDaColecao(a);
+        final numeroB = _numeroDaColecao(b);
+        if (numeroA != null && numeroB != null) {
+          final comparacao = numeroA.compareTo(numeroB);
+          if (comparacao != 0) return comparacao;
+        } else if (numeroA != null) {
+          return -1;
+        } else if (numeroB != null) {
+          return 1;
+        }
+
+        final nome = _chaveAlfabetica(a).compareTo(_chaveAlfabetica(b));
+        if (nome != 0) return nome;
+        final slugA = _texto(a.dados, 'slug');
+        final slugB = _texto(b.dados, 'slug');
+        return slugA.compareTo(slugB);
+      });
+      return;
+    }
+
+    // Mantém intacta a organização atual da biblioteca japonesa.
     int grupo(Carta carta) {
       final categoria = _categoriaDaCarta(carta);
       if (categoria == 'Pokémon') return 0;
@@ -1302,9 +1327,6 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     }
 
     cartas.sort((a, b) {
-      // Raridades AR ou superiores ficam depois de todas as cartas comuns,
-      // incluindo os Pokémon ex regulares (Double Rare/RR). A regra é comum
-      // às bibliotecas internacional e japonesa.
       final raridadeA = _ehRaridadeARouSuperior(a) ? 1 : 0;
       final raridadeB = _ehRaridadeARouSuperior(b) ? 1 : 0;
       if (raridadeA != raridadeB) return raridadeA.compareTo(raridadeB);
@@ -1315,10 +1337,6 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       if (ga == 0) {
         final tipo = _ordemTipoPokemon(a).compareTo(_ordemTipoPokemon(b));
         if (tipo != 0) return tipo;
-
-        // Dentro de cada tipo, respeita a numeração oficial da coleção.
-        // Isso mantém próximas as famílias evolutivas e formas alternativas
-        // quando a expansão as numera em sequência, sem depender do nome.
         final numeroA = _numeroDaColecao(a);
         final numeroB = _numeroDaColecao(b);
         if (numeroA != null && numeroB != null) {
