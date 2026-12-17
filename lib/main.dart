@@ -425,7 +425,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         dados: dados, collectionName: collectionName, collectionId: id,
       ));
     }
-    _ordenarCartas(cartas);
+    _ordenarCartas(cartas, porNumeroAbsoluto: true);
     return cartas;
   }
 
@@ -1407,7 +1407,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                       final item = resultados[index]; final id = item.nome.split('_').first;
                       return ListTile(leading: SizedBox(width: 52, height: 52, child: _imagemLogo(item)),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
+                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.totalCartas} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
                     })),
               ]),
@@ -1421,7 +1421,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       _catalogoScrollOffset = _catalogoScrollController.hasClients
           ? _catalogoScrollController.offset
           : _catalogoScrollOffset;
-      setState(() => colecaoSelecionada = selecionada);
+      await _abrirColecao(selecionada);
     }
   }
 
