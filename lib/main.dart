@@ -908,6 +908,49 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         }
       }
 
+      // Catálogo global de nomes: a origem só é aceita se existir de verdade.
+      final nomesConhecidos = <String, String>{};
+      String chaveEvolutiva(String valor) => valor
+          .toLowerCase()
+          .replaceAll('♂', ' male ')
+          .replaceAll('♀', ' female ')
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+          .trim();
+      void registrarNomeConhecido(dynamic valor) {
+        final nome = (valor ?? '').toString().trim();
+        final chave = chaveEvolutiva(nome);
+        if (chave.isNotEmpty) nomesConhecidos.putIfAbsent(chave, () => nome);
+      }
+      for (final registro in (_indiceCartasCache?.values ?? const <Map<String, dynamic>>[])) {
+        registrarNomeConhecido(registro['name']);
+      }
+      for (final item in raw['cards'] as List) {
+        if (item is Map) registrarNomeConhecido(item['nome'] ?? item['name']);
+      }
+      for (final cartaConhecida in cartas) {
+        registrarNomeConhecido(cartaConhecida.nome);
+        registrarNomeConhecido(cartaConhecida.dados?['name']);
+      }
+
+      const aliasesEvolutivos = <String, String>{
+        'bulbasuar': 'bulbasaur',
+        'mincinno': 'minccino',
+      };
+      String? resolverOrigem(String bruto, String nomeAtual) {
+        final chaveAtual = chaveEvolutiva(nomeAtual);
+        var chave = chaveEvolutiva(bruto.replaceAll(RegExp(r'[.,;:]+'), '').trim());
+        chave = aliasesEvolutivos[chave] ?? chave;
+        if (chave.isEmpty || chave == chaveAtual) return null;
+        final exato = nomesConhecidos[chave];
+        if (exato != null) return exato;
+        final candidatos = nomesConhecidos.keys
+            .where((nome) => chave.startsWith(nome + ' '))
+            .toList()
+          ..sort((a, b) => b.length.compareTo(a.length));
+        if (candidatos.isEmpty || candidatos.first == chaveAtual) return null;
+        return nomesConhecidos[candidatos.first];
+      }
+
       var correspondencias = 0;
       for (var i = 0; i < cartas.length; i++) {
         final carta = cartas[i];
@@ -945,12 +988,40 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
             pagina['pageText'] ?? fonte['pageText'] ?? '').toString();
         if (textoPagina.isNotEmpty) enriquecidos['textoPagina'] = textoPagina;
 
+        // O estágio e a origem são lidos apenas da declaração evolutiva.
+        final declaracaoEvolucao = RegExp(
+          r'\bPok[eé]mon\s+(Stage\s*[12])\s*[—–-]?\s*Evolves\s+from\s+(.+?)(?=\s+\d{1,3}\s*HP\b|\s+HP\b|\s+Pok[eé]mon\s+(?:Power|Body)\b|\s+Ability\b|\s+Card\s+number\b|\s+Rarity\b|$)',
+          caseSensitive: false,
+        ).firstMatch(textoPagina);
+        if ((enriquecidos['stage'] ?? '').toString().trim().isEmpty &&
+            declaracaoEvolucao != null) {
+          enriquecidos['stage'] = declaracaoEvolucao.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
+        }
+
+        final nomeCarta = (fonte['nome'] ?? fonte['name'] ??
+            pagina['nome'] ?? pagina['name'] ?? carta.nome).toString().trim();
+        final origemExistente = (enriquecidos['evolvesFrom'] ?? '').toString().trim();
+        final origemBruta = origemExistente.isNotEmpty
+            ? origemExistente
+            : (declaracaoEvolucao?.group(2) ?? '');
+        if (origemBruta.isNotEmpty) {
+          final origemValida = resolverOrigem(origemBruta, nomeCarta);
+          if (origemValida == null) {
+            // Rejeita autoevoluções, grafias desconhecidas e extrações ambíguas.
+            enriquecidos.remove('evolvesFrom');
+          } else {
+            enriquecidos['evolvesFrom'] = origemValida;
+          }
+        }
+
         for (final campo in const [
           'characteristics', 'infoFooter', 'rarity', 'rarities',
           'rarityCode', 'rarityName', 'cardRarity',
         ]) {
           final valor = fonte[campo] ?? pagina[campo];
-          if (valor != null && valor.toString().trim().isNotEmpty) {
+          final atual = enriquecidos[campo];
+          if (valor != null && valor.toString().trim().isNotEmpty &&
+              (atual == null || atual.toString().trim().isEmpty)) {
             enriquecidos[campo] = valor;
           }
         }
