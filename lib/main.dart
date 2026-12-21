@@ -416,9 +416,13 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       dados['collectionId'] = id;
       dados['collectionName'] = collectionName;
       if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') dados.remove('supertype');
+      // A numeração impressa é a fonte de verdade. numberSort pode vir
+      // preenchido incorretamente em exportações JP antigas.
       final numeroBruto = (dados['number'] ?? '').toString().trim();
-      final numeroInicial = RegExp(r'^\s*(\d+)').firstMatch(numeroBruto);
-      dados['numberSort'] ??= numeroInicial == null ? null : int.tryParse(numeroInicial.group(1)!);
+      final numeroInicial = RegExp(r'(\d+)').firstMatch(numeroBruto);
+      if (numeroInicial != null) {
+        dados['numberSort'] = int.tryParse(numeroInicial.group(1)!);
+      }
       dados['file'] = imageName;
       dados['language'] = 'Japanese';
       cartas.add(Carta(
@@ -1176,11 +1180,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
-    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
-    if (numeroSort != null) return numeroSort;
+    // Sempre prioriza o número impresso; numberSort é apenas fallback para
+    // registros antigos sem number ou com numeração não interpretável.
     final numero = _texto(dados, 'number').trim();
-    final match = RegExp(r'^\s*(\d+)').firstMatch(numero);
-    return match == null ? null : int.tryParse(match.group(1)!);
+    final match = RegExp(r'(\d+)').firstMatch(numero);
+    if (match != null) {
+      final numeroImpresso = int.tryParse(match.group(1)!);
+      if (numeroImpresso != null) return numeroImpresso;
+    }
+    return int.tryParse(_texto(dados, 'numberSort').trim());
   }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
