@@ -416,7 +416,9 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       dados['collectionId'] = id;
       dados['collectionName'] = collectionName;
       if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') dados.remove('supertype');
-      dados['numberSort'] ??= int.tryParse((dados['number'] ?? '').toString().split('/').first);
+      final numeroBruto = (dados['number'] ?? '').toString().trim();
+      final numeroInicial = RegExp(r'^\s*(\d+)').firstMatch(numeroBruto);
+      dados['numberSort'] ??= numeroInicial == null ? null : int.tryParse(numeroInicial.group(1)!);
       dados['file'] = imageName;
       dados['language'] = 'Japanese';
       cartas.add(Carta(
@@ -1177,7 +1179,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
     if (numeroSort != null) return numeroSort;
     final numero = _texto(dados, 'number').trim();
-    final match = RegExp(r'^(\\d+)').firstMatch(numero);
+    final match = RegExp(r'^\\s*(\\d+)').firstMatch(numero);
     return match == null ? null : int.tryParse(match.group(1)!);
   }
 
