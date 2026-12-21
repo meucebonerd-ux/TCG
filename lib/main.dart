@@ -1180,15 +1180,22 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
-    // Sempre prioriza o número impresso; numberSort é apenas fallback para
-    // registros antigos sem number ou com numeração não interpretável.
-    final numero = _texto(dados, 'number').trim();
-    final match = RegExp(r'(\d+)').firstMatch(numero);
-    if (match != null) {
-      final numeroImpresso = int.tryParse(match.group(1)!);
-      if (numeroImpresso != null) return numeroImpresso;
+    if (_texto(dados, 'language').trim().toLowerCase() == 'japanese') {
+      // No catálogo JP, a numeração impressa é a fonte de verdade:
+      // numberSort pode vir incorreto em exportações antigas.
+      final numero = _texto(dados, 'number').trim();
+      final match = RegExp(r'(\d+)').firstMatch(numero);
+      if (match != null) {
+        final numeroImpresso = int.tryParse(match.group(1)!);
+        if (numeroImpresso != null) return numeroImpresso;
+      }
     }
-    return int.tryParse(_texto(dados, 'numberSort').trim());
+    // Mantém exatamente a prioridade histórica para a biblioteca internacional.
+    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
+    if (numeroSort != null) return numeroSort;
+    final numero = _texto(dados, 'number').trim();
+    final match = RegExp(r'^\s*(\d+)').firstMatch(numero);
+    return match == null ? null : int.tryParse(match.group(1)!);
   }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
