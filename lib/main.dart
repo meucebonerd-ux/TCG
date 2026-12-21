@@ -1179,7 +1179,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
     if (numeroSort != null) return numeroSort;
     final numero = _texto(dados, 'number').trim();
-    final match = RegExp(r'^\\s*(\\d+)').firstMatch(numero);
+    final match = RegExp(r'^\s*(\d+)').firstMatch(numero);
     return match == null ? null : int.tryParse(match.group(1)!);
   }
 
