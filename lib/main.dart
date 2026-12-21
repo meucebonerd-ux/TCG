@@ -1181,12 +1181,33 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
 
-    // O número impresso pode vir como "001/078", "SV-P 001" ou
-    // "SV5a 001/066". Usa o último grupo numérico antes da barra,
-    // evitando confundir dígitos do código da expansão com o número da carta.
+    // Usa o número impresso antes da barra. Isso evita confundir dígitos
+    // do código da expansão (ex.: SV5a) com o número da carta (001).
     int? extrairNumero(String valor) {
       final partePrincipal = valor.split('/').first.trim();
-      final finalNumerico = RegExp(r'(\d+)\s*
+      final finalNumerico = RegExp(r'(\d+)\s*$').firstMatch(partePrincipal);
+      if (finalNumerico != null) {
+        return int.tryParse(finalNumerico.group(1)!);
+      }
+      return null;
+    }
+
+    for (final campo in const ['number', 'collectorNumber', 'cardNumber', 'localId']) {
+      final valor = _texto(dados, campo).trim();
+      if (valor.isEmpty) continue;
+      final numero = extrairNumero(valor);
+      if (numero != null) return numero;
+    }
+
+    // Fallback para índices antigos que só possuem numberSort.
+    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
+    if (numeroSort != null) return numeroSort;
+
+    // Último recurso: alguns arquivos locais guardam a numeração apenas no ID.
+    final id = _texto(dados, 'id').trim();
+    final idMatch = RegExp(r'[-_](\d+)$').firstMatch(id);
+    return idMatch == null ? null : int.tryParse(idMatch.group(1)!);
+  }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
     if (valor == null) return;
