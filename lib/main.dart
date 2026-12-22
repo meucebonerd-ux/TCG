@@ -1181,11 +1181,60 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
 
-    // Usa o número impresso antes da barra. Isso evita confundir dígitos
-    // do código da expansão (ex.: SV5a) com o número da carta (001).
+    // Usa o número impresso antes da barra, sem confundir o código da expansão.
     int? extrairNumero(String valor) {
       final partePrincipal = valor.split('/').first.trim();
-      final finalNumerico = RegExp(r'(\d+)\s*
+      final match = RegExp(r'(\d+)\s*$').firstMatch(partePrincipal);
+      if (match == null) return null;
+      final numero = int.tryParse(match.group(1)!);
+      return numero != null && numero > 0 ? numero : null;
+    }
+
+    // Exportações JP antigas podem armazenar o número real no texto descritivo.
+    String textoRecursivo(dynamic valor) {
+      if (valor == null) return '';
+      if (valor is Map) {
+        return valor.values.map(textoRecursivo).where((v) => v.isNotEmpty).join(' ');
+      }
+      if (valor is Iterable) {
+        return valor.map(textoRecursivo).where((v) => v.isNotEmpty).join(' ');
+      }
+      return valor.toString();
+    }
+
+    for (final campo in const ['number', 'collectorNumber', 'cardNumber', 'localId']) {
+      final numero = extrairNumero(_texto(dados, campo).trim());
+      if (numero != null) return numero;
+    }
+
+    int? numeroNoTexto(String texto, {bool exigirRotulo = false}) {
+      final padrao = exigirRotulo
+          ? RegExp(r'card\s*number\s*[:#]?\s*(\d+)\s*/', caseSensitive: false)
+          : RegExp(r'(\d+)\s*/\s*\d+');
+      final match = padrao.firstMatch(texto);
+      if (match == null) return null;
+      final numero = int.tryParse(match.group(1)!);
+      return numero != null && numero > 0 ? numero : null;
+    }
+
+    for (final campo in const ['infoFooter', 'characteristics']) {
+      final numero = numeroNoTexto(textoRecursivo(dados?[campo]), exigirRotulo: true);
+      if (numero != null) return numero;
+    }
+
+    // O título pode conter "Black Bolt 001/086", sem o rótulo Card number.
+    final numeroTitulo = numeroNoTexto(_texto(dados, 'title'));
+    if (numeroTitulo != null) return numeroTitulo;
+
+    // Mantém compatibilidade com índices legados, mas ignora numberSort=0.
+    final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
+    if (numeroSort != null && numeroSort > 0) return numeroSort;
+
+    final id = _texto(dados, 'id').trim();
+    final idMatch = RegExp(r'[-_](\d+)$').firstMatch(id);
+    final numeroId = idMatch == null ? null : int.tryParse(idMatch.group(1)!);
+    return numeroId != null && numeroId > 0 ? numeroId : null;
+  }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
     if (valor == null) return;
