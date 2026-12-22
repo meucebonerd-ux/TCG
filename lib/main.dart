@@ -1217,10 +1217,12 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
     if (ehJaponesa) {
       int? numeroNoTexto(String texto, {bool exigirRotulo = false, bool aceitarNo = false}) {
         final padrao = exigirRotulo
-            ? RegExp(
-                r'card\s*number\s*[:#]?\s*(?:no\.?\s*)?(\d+)(?:\s*/\s*\d+)?',
-                caseSensitive: false,
-              )
+            ? (aceitarNo
+                ? RegExp(
+                    r'card\s*number\s*[:#]?\s*(?:no\.?\s*)?(\d+)(?:\s*/\s*\d+)?',
+                    caseSensitive: false,
+                  )
+                : RegExp(r'card\s*number\s*[:#]?\s*(\d+)\s*/', caseSensitive: false))
             : (aceitarNo
                 ? RegExp(r'\bno\.?\s*(\d+)\b', caseSensitive: false)
                 : RegExp(r'(\d+)\s*/\s*\d+'));
