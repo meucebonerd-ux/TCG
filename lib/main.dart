@@ -361,6 +361,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       throw FormatException('O ID de cartas.json não corresponde ao ID de colecao.json em ${colecao.nome}');
     }
     final collectionName = (metadata['name'] ?? colecao.nome).toString();
+    final dataLancamento = _parseDataLancamento((metadata['releaseDate'] ?? '').toString());
+    // Pokémon Web foi lançado em 20/10/2001. Só coleções anteriores usam
+    // o formato legado "No. 001" como fonte textual da numeração.
+    final jpAntesPokemonWeb = dataLancamento != null &&
+        dataLancamento.isBefore(DateTime(2001, 10, 20));
 
     // Indexa as imagens locais uma única vez. Coleções JP antigas não possuem
     // image.file no JSON: nelas, o arquivo é identificado pelo ID da carta.
@@ -415,6 +420,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
       dados['collectionId'] = id;
       dados['collectionName'] = collectionName;
+      dados['_jpAntesPokemonWeb'] = jpAntesPokemonWeb;
       if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') dados.remove('supertype');
       // A numeração impressa é a fonte de verdade. numberSort pode vir
       // preenchido incorretamente em exportações JP antigas.
@@ -1209,23 +1215,39 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
     // Somente o catálogo japonês usa os campos textuais como fonte alternativa.
     if (ehJaponesa) {
-      int? numeroNoTexto(String texto, {bool exigirRotulo = false}) {
+      int? numeroNoTexto(String texto, {bool exigirRotulo = false, bool aceitarNo = false}) {
         final padrao = exigirRotulo
-            ? RegExp(r'card\s*number\s*[:#]?\s*(\d+)\s*/', caseSensitive: false)
-            : RegExp(r'(\d+)\s*/\s*\d+');
+            ? RegExp(
+                r'card\s*number\s*[:#]?\s*(?:no\.?\s*)?(\d+)(?:\s*/\s*\d+)?',
+                caseSensitive: false,
+              )
+            : (aceitarNo
+                ? RegExp(r'\bno\.?\s*(\d+)\b', caseSensitive: false)
+                : RegExp(r'(\d+)\s*/\s*\d+'));
         final match = padrao.firstMatch(texto);
         if (match == null) return null;
         final numero = int.tryParse(match.group(1)!);
         return numero != null && numero > 0 ? numero : null;
       }
 
+      final jpAntesPokemonWeb = dados?['_jpAntesPokemonWeb'] == true;
       for (final campo in const ['infoFooter', 'characteristics']) {
-        final numero = numeroNoTexto(textoRecursivo(dados?[campo]), exigirRotulo: true);
+        final texto = textoRecursivo(dados?[campo]);
+        final numero = numeroNoTexto(
+          texto,
+          exigirRotulo: true,
+          aceitarNo: jpAntesPokemonWeb,
+        );
         if (numero != null) return numero;
       }
 
-      // O título pode conter "Black Bolt 001/086", sem o rótulo Card number.
-      final numeroTitulo = numeroNoTexto(_texto(dados, 'title'));
+      // Nas coleções anteriores a Pokémon Web, a numeração também aparece
+      // isolada no título como "No. 001", sem denominador.
+      final titulo = _texto(dados, 'title');
+      final numeroTitulo = numeroNoTexto(
+        titulo,
+        aceitarNo: jpAntesPokemonWeb,
+      );
       if (numeroTitulo != null) return numeroTitulo;
     }
 
