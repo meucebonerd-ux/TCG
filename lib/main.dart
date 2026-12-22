@@ -361,6 +361,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       throw FormatException('O ID de cartas.json não corresponde ao ID de colecao.json em ${colecao.nome}');
     }
     final collectionName = (metadata['name'] ?? colecao.nome).toString();
+    final dataLancamento = _parseDataLancamento((metadata['releaseDate'] ?? '').toString());
+    // Pokémon Web foi lançado em 20/10/2001. Só coleções anteriores usam
+    // o formato legado "No. 001" como fonte textual da numeração.
+    final jpAntesPokemonWeb = dataLancamento != null &&
+        dataLancamento.isBefore(DateTime(2001, 10, 20));
 
     // Indexa as imagens locais uma única vez. Coleções JP antigas não possuem
     // image.file no JSON: nelas, o arquivo é identificado pelo ID da carta.
@@ -415,8 +420,15 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
       dados['collectionId'] = id;
       dados['collectionName'] = collectionName;
+      dados['_jpAntesPokemonWeb'] = jpAntesPokemonWeb;
       if ((dados['supertype'] ?? '').toString().toLowerCase() == 'unknown') dados.remove('supertype');
-      dados['numberSort'] ??= int.tryParse((dados['number'] ?? '').toString().split('/').first);
+      // A numeração impressa é a fonte de verdade. numberSort pode vir
+      // preenchido incorretamente em exportações JP antigas.
+      final numeroBruto = (dados['number'] ?? '').toString().trim();
+      final numeroInicial = RegExp(r'(\d+)').firstMatch(numeroBruto);
+      if (numeroInicial != null) {
+        dados['numberSort'] = int.tryParse(numeroInicial.group(1)!);
+      }
       dados['file'] = imageName;
       dados['language'] = 'Japanese';
       cartas.add(Carta(
@@ -425,7 +437,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
         dados: dados, collectionName: collectionName, collectionId: id,
       ));
     }
-    _ordenarCartas(cartas);
+    _ordenarCartas(cartas, porNumeroAbsoluto: true);
     return cartas;
   }
 
@@ -1174,11 +1186,80 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
+    final idioma = _texto(dados, 'language').trim().toLowerCase();
+    final ehJaponesa = idioma == 'japanese' || idioma == 'jp';
+
+    // Mantém a leitura convencional usada pela biblioteca internacional.
+    int? extrairNumero(String valor) {
+      final partePrincipal = valor.split('/').first.trim();
+      final match = RegExp(r'(\d+)\s*$').firstMatch(partePrincipal);
+      return match == null ? null : int.tryParse(match.group(1)!);
+    }
+
+    // Exportações JP antigas podem armazenar o número real no texto descritivo.
+    String textoRecursivo(dynamic valor) {
+      if (valor == null) return '';
+      if (valor is Map) {
+        return valor.values.map(textoRecursivo).where((v) => v.isNotEmpty).join(' ');
+      }
+      if (valor is Iterable) {
+        return valor.map(textoRecursivo).where((v) => v.isNotEmpty).join(' ');
+      }
+      return valor.toString();
+    }
+
+    for (final campo in const ['number', 'collectorNumber', 'cardNumber', 'localId']) {
+      final numero = extrairNumero(_texto(dados, campo).trim());
+      if (numero != null && (numero > 0 || !ehJaponesa)) return numero;
+    }
+
+    // Somente o catálogo japonês usa os campos textuais como fonte alternativa.
+    if (ehJaponesa) {
+      int? numeroNoTexto(String texto, {bool exigirRotulo = false, bool aceitarNo = false}) {
+        final padrao = exigirRotulo
+            ? (aceitarNo
+                ? RegExp(
+                    r'card\s*number\s*[:#]?\s*(?:no\.?\s*)?(\d+)(?:\s*/\s*\d+)?',
+                    caseSensitive: false,
+                  )
+                : RegExp(r'card\s*number\s*[:#]?\s*(\d+)\s*/', caseSensitive: false))
+            : (aceitarNo
+                ? RegExp(r'\bno\.?\s*(\d+)\b', caseSensitive: false)
+                : RegExp(r'(\d+)\s*/\s*\d+'));
+        final match = padrao.firstMatch(texto);
+        if (match == null) return null;
+        final numero = int.tryParse(match.group(1)!);
+        return numero != null && numero > 0 ? numero : null;
+      }
+
+      final jpAntesPokemonWeb = dados?['_jpAntesPokemonWeb'] == true;
+      for (final campo in const ['infoFooter', 'characteristics']) {
+        final texto = textoRecursivo(dados?[campo]);
+        final numero = numeroNoTexto(
+          texto,
+          exigirRotulo: true,
+          aceitarNo: jpAntesPokemonWeb,
+        );
+        if (numero != null) return numero;
+      }
+
+      // Nas coleções anteriores a Pokémon Web, a numeração também aparece
+      // isolada no título como "No. 001", sem denominador.
+      final titulo = _texto(dados, 'title');
+      final numeroTitulo = numeroNoTexto(
+        titulo,
+        aceitarNo: jpAntesPokemonWeb,
+      );
+      if (numeroTitulo != null) return numeroTitulo;
+    }
+
+    // Preserva o comportamento legado internacional; no JP, ignora valores zero.
     final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
-    if (numeroSort != null) return numeroSort;
-    final numero = _texto(dados, 'number').trim();
-    final match = RegExp(r'^(\\d+)').firstMatch(numero);
-    return match == null ? null : int.tryParse(match.group(1)!);
+    if (numeroSort != null && (numeroSort > 0 || !ehJaponesa)) return numeroSort;
+
+    final id = _texto(dados, 'id').trim();
+    final idMatch = RegExp(r'[-_](\d+)$').firstMatch(id);
+    return idMatch == null ? null : int.tryParse(idMatch.group(1)!);
   }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
@@ -1407,7 +1488,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
                       final item = resultados[index]; final id = item.nome.split('_').first;
                       return ListTile(leading: SizedBox(width: 52, height: 52, child: _imagemLogo(item)),
                         title: Text(_nomeExibicao(item), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.cartas.length} cartas'),
+                        subtitle: Text('ID $id${item.ano == null ? '' : ' • ${item.ano}'} • ${item.totalCartas} cartas'),
                         onTap: () => Navigator.pop(sheetContext, item));
                     })),
               ]),
@@ -1421,7 +1502,7 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
       _catalogoScrollOffset = _catalogoScrollController.hasClients
           ? _catalogoScrollController.offset
           : _catalogoScrollOffset;
-      setState(() => colecaoSelecionada = selecionada);
+      await _abrirColecao(selecionada);
     }
   }
 
@@ -2078,6 +2159,11 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
   Widget build(BuildContext context) {
     final selecionada = colecaoSelecionada;
     final cartasExibidas = selecionada?.cartas.where(_cartaPassaFiltros).toList() ?? <Carta>[];
+    // Garante a ordem numérica também na lista efetivamente entregue à grade,
+    // independentemente da origem/cache usado para carregar a coleção.
+    if (selecionada != null) {
+      _ordenarCartas(cartasExibidas, porNumeroAbsoluto: true);
+    }
 
     return WillPopScope(
       onWillPop: () async {
