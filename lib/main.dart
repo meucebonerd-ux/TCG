@@ -1180,14 +1180,14 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
   int? _numeroDaColecao(Carta carta) {
     final dados = carta.dados;
+    final idioma = _texto(dados, 'language').trim().toLowerCase();
+    final ehJaponesa = idioma == 'japanese' || idioma == 'jp';
 
-    // Usa o número impresso antes da barra, sem confundir o código da expansão.
+    // Mantém a leitura convencional usada pela biblioteca internacional.
     int? extrairNumero(String valor) {
       final partePrincipal = valor.split('/').first.trim();
       final match = RegExp(r'(\d+)\s*$').firstMatch(partePrincipal);
-      if (match == null) return null;
-      final numero = int.tryParse(match.group(1)!);
-      return numero != null && numero > 0 ? numero : null;
+      return match == null ? null : int.tryParse(match.group(1)!);
     }
 
     // Exportações JP antigas podem armazenar o número real no texto descritivo.
@@ -1204,36 +1204,38 @@ class _ColecoesScreenState extends State<ColecoesScreen> {
 
     for (final campo in const ['number', 'collectorNumber', 'cardNumber', 'localId']) {
       final numero = extrairNumero(_texto(dados, campo).trim());
-      if (numero != null) return numero;
+      if (numero != null && (numero > 0 || !ehJaponesa)) return numero;
     }
 
-    int? numeroNoTexto(String texto, {bool exigirRotulo = false}) {
-      final padrao = exigirRotulo
-          ? RegExp(r'card\s*number\s*[:#]?\s*(\d+)\s*/', caseSensitive: false)
-          : RegExp(r'(\d+)\s*/\s*\d+');
-      final match = padrao.firstMatch(texto);
-      if (match == null) return null;
-      final numero = int.tryParse(match.group(1)!);
-      return numero != null && numero > 0 ? numero : null;
+    // Somente o catálogo japonês usa os campos textuais como fonte alternativa.
+    if (ehJaponesa) {
+      int? numeroNoTexto(String texto, {bool exigirRotulo = false}) {
+        final padrao = exigirRotulo
+            ? RegExp(r'card\s*number\s*[:#]?\s*(\d+)\s*/', caseSensitive: false)
+            : RegExp(r'(\d+)\s*/\s*\d+');
+        final match = padrao.firstMatch(texto);
+        if (match == null) return null;
+        final numero = int.tryParse(match.group(1)!);
+        return numero != null && numero > 0 ? numero : null;
+      }
+
+      for (final campo in const ['infoFooter', 'characteristics']) {
+        final numero = numeroNoTexto(textoRecursivo(dados?[campo]), exigirRotulo: true);
+        if (numero != null) return numero;
+      }
+
+      // O título pode conter "Black Bolt 001/086", sem o rótulo Card number.
+      final numeroTitulo = numeroNoTexto(_texto(dados, 'title'));
+      if (numeroTitulo != null) return numeroTitulo;
     }
 
-    for (final campo in const ['infoFooter', 'characteristics']) {
-      final numero = numeroNoTexto(textoRecursivo(dados?[campo]), exigirRotulo: true);
-      if (numero != null) return numero;
-    }
-
-    // O título pode conter "Black Bolt 001/086", sem o rótulo Card number.
-    final numeroTitulo = numeroNoTexto(_texto(dados, 'title'));
-    if (numeroTitulo != null) return numeroTitulo;
-
-    // Mantém compatibilidade com índices legados, mas ignora numberSort=0.
+    // Preserva o comportamento legado internacional; no JP, ignora valores zero.
     final numeroSort = int.tryParse(_texto(dados, 'numberSort').trim());
-    if (numeroSort != null && numeroSort > 0) return numeroSort;
+    if (numeroSort != null && (numeroSort > 0 || !ehJaponesa)) return numeroSort;
 
     final id = _texto(dados, 'id').trim();
     final idMatch = RegExp(r'[-_](\d+)$').firstMatch(id);
-    final numeroId = idMatch == null ? null : int.tryParse(idMatch.group(1)!);
-    return numeroId != null && numeroId > 0 ? numeroId : null;
+    return idMatch == null ? null : int.tryParse(idMatch.group(1)!);
   }
 
   Iterable<String> _valoresDeRaridade(dynamic valor) sync* {
